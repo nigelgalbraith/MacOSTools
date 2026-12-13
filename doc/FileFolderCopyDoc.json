@@ -10,7 +10,15 @@
         "<GROUP>.maximum_source_count",
         "<GROUP>.default_copy_arguments",
         "<GROUP>.copy_options",
-        "<GROUP>.source_options",
+        "<GROUP>.dialogs",
+        "<GROUP>.dialogs.copy_operation",
+        "<GROUP>.dialogs.invalid_session",
+        "<GROUP>.dialogs.source_selection",
+        "<GROUP>.dialogs.file_selection",
+        "<GROUP>.dialogs.folder_selection",
+        "<GROUP>.dialogs.source_removal",
+        "<GROUP>.dialogs.copy_mode",
+        "<GROUP>.dialogs.copy_confirmation",
         "<GROUP>.audit_pattern"
     ],
     "EDITABLE_FIELDS": [
@@ -24,7 +32,7 @@
         "<GROUP>.maximum_source_count",
         "<GROUP>.default_copy_arguments",
         "<GROUP>.copy_options",
-        "<GROUP>.source_options",
+        "<GROUP>.dialogs",
         "<GROUP>.audit_pattern"
     ],
     "EXAMPLE": {
@@ -55,13 +63,59 @@
                     "--ignore-times"
                 ]
             },
-            "source_options": [
-                "Add Files",
-                "Add Folders",
-                "View Selected Sources",
-                "Remove Selected Sources",
-                "Continue"
-            ],
+            "dialogs": {
+                "copy_operation": {
+                    "options": {
+                        "cancel": "Cancel",
+                        "new": "New Copy",
+                        "resume": "Resume Copy"
+                    },
+                    "default": "resume"
+                },
+                "invalid_session": {
+                    "message": "The previous copy session could not be read or contains unavailable or invalid sources.\n\nStart a new copy configuration?",
+                    "options": {
+                        "cancel": "Cancel",
+                        "new": "New Copy"
+                    },
+                    "default": "new"
+                },
+                "source_selection": {
+                    "prompt": "Select an operation ({count} sources selected):",
+                    "mode": "single",
+                    "default_count": 1,
+                    "options": {
+                        "add_files": "Add Files",
+                        "add_folders": "Add Folders",
+                        "view_sources": "View Selected Sources",
+                        "remove_sources": "Remove Selected Sources",
+                        "continue": "Continue"
+                    }
+                },
+                "file_selection": {
+                    "prompt": "Select source files:"
+                },
+                "folder_selection": {
+                    "prompt": "Select source folders:"
+                },
+                "source_removal": {
+                    "prompt": "Select a source to remove:",
+                    "mode": "single",
+                    "default_count": 1
+                },
+                "copy_mode": {
+                    "prompt": "Select copy mode:",
+                    "mode": "single",
+                    "default_count": 1
+                },
+                "copy_confirmation": {
+                    "options": {
+                        "cancel": "Cancel",
+                        "start": "Start Copy"
+                    },
+                    "default": "start"
+                }
+            },
             "audit_pattern": "^copying:|^completed source:|^started:|^destination:|^copy mode:|error|failed|warning|^[<>ch.][fdlsD][^ ]* |^number of |^total |^sent |^received "
         }
     },
@@ -74,17 +128,49 @@
         "<GROUP>.destination_prompt": "Required. Text displayed in the native macOS destination folder selection dialog.",
         "<GROUP>.minimum_source_count": "Required. Minimum number of source files or folders that must be selected. Must be an integer greater than or equal to one.",
         "<GROUP>.maximum_source_count": "Required. Maximum number of source files or folders that may be selected. Must be an integer greater than or equal to minimum_source_count.",
-        "<GROUP>.default_copy_arguments": "Required. List of common rsync arguments applied to every copy operation. The default arguments preserve directory structure and file metadata without preserving ownership, groups, device files or special files. Do not add deletion arguments if existing destination files must be retained.",
-        "<GROUP>.copy_options": "Required. Dictionary mapping displayed copy mode names to lists of additional rsync arguments. The first option is selected by default.",
+        "<GROUP>.default_copy_arguments": "Required. List of common rsync arguments applied to every copy operation. The default arguments preserve directory structure and supported file metadata without preserving ownership, groups, device files or special files. Do not add deletion arguments if existing destination files must be retained.",
+        "<GROUP>.copy_options": "Required. Dictionary mapping displayed copy mode names to lists of additional rsync arguments. The first option is selected by default with the supplied dialog configuration.",
         "<GROUP>.copy_options.Skip Existing Files": "Copies missing files while leaving existing destination files unchanged.",
         "<GROUP>.copy_options.Update Changed Files": "Copies missing files and updates files whose size or modification time differs.",
         "<GROUP>.copy_options.Overwrite Existing Files": "Copies source files regardless of whether their size and modification time match existing destination files.",
-        "<GROUP>.source_options": "Required. List of supported source selection operations. The operation names must match those recognised by copy_utils.py.",
-        "<GROUP>.source_options.Add Files": "Open the native macOS file selection dialog to add one or more source files.",
-        "<GROUP>.source_options.Add Folders": "Open the native macOS folder selection dialog to add one or more source folders.",
-        "<GROUP>.source_options.View Selected Sources": "Display the currently selected source paths.",
-        "<GROUP>.source_options.Remove Selected Sources": "Select and remove a previously selected source from the current selection.",
-        "<GROUP>.source_options.Continue": "Complete source selection when the configured source count requirements are satisfied.",
+        "<GROUP>.dialogs": "Required. Dictionary containing native macOS dialog definitions. Display labels and prompts may be customised, but operation identifiers must remain compatible with the pipeline.",
+        "<GROUP>.dialogs.copy_operation": "Required. Dialog displayed when a valid previous copy session is available.",
+        "<GROUP>.dialogs.copy_operation.options": "Dictionary mapping operation identifiers to displayed button labels. Retain the cancel, new and resume identifiers.",
+        "<GROUP>.dialogs.copy_operation.options.cancel": "Cancel the current copy operation.",
+        "<GROUP>.dialogs.copy_operation.options.new": "Configure a new copy operation.",
+        "<GROUP>.dialogs.copy_operation.options.resume": "Reuse the previous session's validated sources and copy mode.",
+        "<GROUP>.dialogs.copy_operation.default": "Default button identifier. Must identify an existing option.",
+        "<GROUP>.dialogs.invalid_session": "Required. Dialog displayed when a previous session cannot be read or contains invalid settings or unavailable sources.",
+        "<GROUP>.dialogs.invalid_session.message": "Message explaining why the previous copy session cannot be resumed.",
+        "<GROUP>.dialogs.invalid_session.options": "Dictionary mapping operation identifiers to button labels. Retain the cancel and new identifiers.",
+        "<GROUP>.dialogs.invalid_session.default": "Default button identifier for the invalid-session dialog.",
+        "<GROUP>.dialogs.source_selection": "Required. Configuration for the repeated source-selection menu. Available operations are determined by the current source count and configured limits.",
+        "<GROUP>.dialogs.source_selection.prompt": "Source-selection prompt. The {count} placeholder is replaced with the number of currently selected sources.",
+        "<GROUP>.dialogs.source_selection.mode": "Selection mode. Must remain single because each pipeline iteration processes one operation.",
+        "<GROUP>.dialogs.source_selection.default_count": "Number of initially selected options. Must be zero or one.",
+        "<GROUP>.dialogs.source_selection.options": "Dictionary mapping supported source-selection operation identifiers to display labels. Operation identifiers must not be renamed.",
+        "<GROUP>.dialogs.source_selection.options.add_files": "Open the native macOS file selection dialog to add one or more source files.",
+        "<GROUP>.dialogs.source_selection.options.add_folders": "Open the native macOS folder selection dialog to add one or more source folders.",
+        "<GROUP>.dialogs.source_selection.options.view_sources": "Display the currently selected source paths.",
+        "<GROUP>.dialogs.source_selection.options.remove_sources": "Select and remove a previously selected source from the current selection.",
+        "<GROUP>.dialogs.source_selection.options.continue": "Complete source selection when the configured minimum source count is satisfied.",
+        "<GROUP>.dialogs.file_selection": "Required. Configuration for the native macOS source file selection dialog.",
+        "<GROUP>.dialogs.file_selection.prompt": "Prompt displayed when selecting source files.",
+        "<GROUP>.dialogs.folder_selection": "Required. Configuration for the native macOS source folder selection dialog.",
+        "<GROUP>.dialogs.folder_selection.prompt": "Prompt displayed when selecting source folders.",
+        "<GROUP>.dialogs.source_removal": "Required. Configuration for selecting an existing source to remove.",
+        "<GROUP>.dialogs.source_removal.prompt": "Prompt displayed when selecting a source to remove.",
+        "<GROUP>.dialogs.source_removal.mode": "Selection mode. Must remain single because the removal operation processes one source at a time.",
+        "<GROUP>.dialogs.source_removal.default_count": "Number of initially selected sources in the removal dialog. Must be zero or one.",
+        "<GROUP>.dialogs.copy_mode": "Required. Configuration for selecting a copy mode from copy_options.",
+        "<GROUP>.dialogs.copy_mode.prompt": "Prompt displayed when selecting the copy mode.",
+        "<GROUP>.dialogs.copy_mode.mode": "Selection mode. Must remain single because one copy mode applies to each operation.",
+        "<GROUP>.dialogs.copy_mode.default_count": "Number of initially selected copy modes. Must be zero or one.",
+        "<GROUP>.dialogs.copy_confirmation": "Required. Final confirmation dialog displayed before copy execution.",
+        "<GROUP>.dialogs.copy_confirmation.options": "Dictionary mapping confirmation identifiers to displayed button labels. Retain the cancel and start identifiers.",
+        "<GROUP>.dialogs.copy_confirmation.options.cancel": "Cancel the copy operation before execution.",
+        "<GROUP>.dialogs.copy_confirmation.options.start": "Confirm the selected settings and proceed with the copy operation.",
+        "<GROUP>.dialogs.copy_confirmation.default": "Default button identifier for the copy confirmation dialog.",
         "<GROUP>.audit_pattern": "Required. Regular expression identifying messages included in the filtered audit log. Matching is case-insensitive. The complete command output is retained in the progress log."
     }
 }

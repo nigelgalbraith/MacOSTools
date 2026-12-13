@@ -27,13 +27,59 @@
                 "--ignore-times"
             ]
         },
-        "source_options": [
-            "Add Files",
-            "Add Folders",
-            "View Selected Sources",
-            "Remove Selected Sources",
-            "Continue"
-        ],
+        "dialogs": {
+            "copy_operation": {
+                "options": {
+                    "cancel": "Cancel",
+                    "new": "New Copy",
+                    "resume": "Resume Copy"
+                },
+                "default": "resume"
+            },
+            "invalid_session": {
+                "message": "The previous copy session could not be read or contains unavailable or invalid sources.\n\nStart a new copy configuration?",
+                "options": {
+                    "cancel": "Cancel",
+                    "new": "New Copy"
+                },
+                "default": "new"
+            },
+            "source_selection": {
+                "prompt": "Select an operation ({count} sources selected):",
+                "mode": "single",
+                "default_count": 1,
+                "options": {
+                    "add_files": "Add Files",
+                    "add_folders": "Add Folders",
+                    "view_sources": "View Selected Sources",
+                    "remove_sources": "Remove Selected Sources",
+                    "continue": "Continue"
+                }
+            },
+            "file_selection": {
+                "prompt": "Select source files:"
+            },
+            "folder_selection": {
+                "prompt": "Select source folders:"
+            },
+            "source_removal": {
+                "prompt": "Select a source to remove:",
+                "mode": "single",
+                "default_count": 1
+            },
+            "copy_mode": {
+                "prompt": "Select copy mode:",
+                "mode": "single",
+                "default_count": 1
+            },
+            "copy_confirmation": {
+                "options": {
+                    "cancel": "Cancel",
+                    "start": "Start Copy"
+                },
+                "default": "start"
+            }
+        },
         "audit_pattern": "^copying:|^completed source:|^started:|^destination:|^copy mode:|error|failed|warning|^[<>ch.][fdlsD][^ ]* |^number of |^total |^sent |^received "
     }
 }

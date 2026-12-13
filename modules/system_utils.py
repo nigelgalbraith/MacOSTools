@@ -18,6 +18,10 @@ def check_account(expected_user: str) -> bool:
     """Verify the current user against the required account."""
     if not expected_user:
         return True
+    if expected_user == "standard":
+        return os.geteuid() != 0
+    if expected_user == "root":
+        return os.geteuid() == 0
     current_user = getpass.getuser()
     return current_user == expected_user
 

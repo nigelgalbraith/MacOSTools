@@ -13,36 +13,42 @@ from typing import Any, Dict
 from modules.display_utils import display_config_doc
 
 from modules.path_utils import (
-    destination_details,
+    validate_destination,
     validate_log_directory,
 )
 
 from modules.session_utils import (
     session_path,
+    load_session,
     start_session,
+    finish_session,
 )
 
 from modules.logging_utils import (
     prepare_logs,
     timestamp,
-    finish_session,
+    write_log,
+    write_session_summary,
 )
 
 from modules.process_utils import (
     acquire_lock,
     release_lock,
-    require_commands,
 )
 
 from modules.dialog_utils import (
-    select_folder,
+    select_single_destination,
+    select_options,
+    show_dialog,
 )
 
 from modules.photos_utils import (
-    load_export_session,
     validate_session,
-    select_settings,
-    confirm_export,
+    export_operation_message,
+    resolve_export_operation,
+    additional_settings_options,
+    build_export_settings,
+    export_confirmation_message,
     build_export_arguments,
     dependency_paths,
     ensure_osxphotos,
@@ -88,6 +94,7 @@ VALIDATION_CONFIG = {
         "version_options": dict,
         "media_options": dict,
         "settings_options": list,
+        "dialogs": dict,
         "audit_pattern": str,
         "summary_pattern": str,
         "error_pattern": str,
@@ -100,14 +107,26 @@ VALIDATION_CONFIG = {
 # SECONDARY VALIDATION
 # ---------------------------------------------------------------------
 
-SECONDARY_VALIDATION = {}
+SECONDARY_VALIDATION = {
+    "dialogs": {
+        "required_job_fields": {
+            "export_operation": dict,
+            "invalid_session": dict,
+            "organisation_selection": dict,
+            "version_selection": dict,
+            "media_selection": dict,
+            "settings_selection": dict,
+            "export_confirmation": dict,
+        },
+    },
+}
 
 
 # ---------------------------------------------------------------------
 # USER REQUIREMENTS
 # ---------------------------------------------------------------------
 
-REQUIRED_USER = ""
+REQUIRED_USER = "standard"
 
 
 # ---------------------------------------------------------------------
@@ -127,15 +146,10 @@ OPTIONAL_PLAN_COLUMNS = {}
 # DEPENDENCIES
 # ---------------------------------------------------------------------
 
-DEPENDENCIES = []
-
-CAFFEINATE = "/usr/bin/caffeinate"
-OSASCRIPT  = "/usr/bin/osascript"
-
-REQUIRED_COMMANDS = (
-    CAFFEINATE,
-    OSASCRIPT,
-)
+DEPENDENCIES = [
+    "/usr/bin/caffeinate",
+    "/usr/bin/osascript",
+]
 
 
 # ---------------------------------------------------------------------
@@ -193,14 +207,6 @@ ACTIONS: Dict[str, Dict[str, Any]] = {
 SELECT_DESTINATION_PRE = [
     {
         "phase": "pre",
-        "fn": require_commands,
-        "args": [
-            REQUIRED_COMMANDS,
-        ],
-        "result": "dependencies_valid",
-    },
-    {
-        "phase": "pre",
         "fn": acquire_lock,
         "args": [
             APPLICATION_NAME,
@@ -210,7 +216,7 @@ SELECT_DESTINATION_PRE = [
     },
     {
         "phase": "pre",
-        "fn": select_folder,
+        "fn": select_single_destination,
         "args": [
             "meta.destination_prompt",
         ],
@@ -218,7 +224,7 @@ SELECT_DESTINATION_PRE = [
     },
     {
         "phase": "pre",
-        "fn": destination_details,
+        "fn": validate_destination,
         "args": [
             "ctx.selected",
             "meta.log_folder_name",
@@ -247,13 +253,13 @@ SELECT_DESTINATION_PRE = [
 
 
 # ---------------------------------------------------------------------
-# PIPELINE - SELECT SETTINGS
+# PIPELINE - LOAD PREVIOUS SESSION
 # ---------------------------------------------------------------------
 
-SELECT_SETTINGS_PRE = [
+LOAD_SESSION_PRE = [
     {
         "phase": "pre",
-        "fn": load_export_session,
+        "fn": load_session,
         "args": [
             "ctx.session",
         ],
@@ -272,18 +278,156 @@ SELECT_SETTINGS_PRE = [
     },
     {
         "phase": "pre",
-        "fn": select_settings,
+        "fn": export_operation_message,
         "args": [
             "ctx.paths.destination",
             "ctx.previous.saved",
-            "ctx.previous.invalid",
+        ],
+        "when": "ctx.previous.saved",
+        "result": "operation_message",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
             APPLICATION_NAME,
+            "meta.dialogs.invalid_session.message",
+            "meta.dialogs.invalid_session.default",
+            "meta.dialogs.invalid_session.options",
+        ],
+        "when": "ctx.previous.invalid",
+        "result": "operation_choice",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
+            APPLICATION_NAME,
+            "ctx.operation_message",
+            "meta.dialogs.export_operation.default",
+            "meta.dialogs.export_operation.options",
+        ],
+        "when": "ctx.previous.saved",
+        "result": "operation_choice",
+    },
+    {
+        "phase": "pre",
+        "fn": resolve_export_operation,
+        "args": [
+            "ctx.previous",
+            "ctx.operation_choice",
+        ],
+        "result": "operation",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - SELECT SETTINGS
+# ---------------------------------------------------------------------
+
+SELECT_SETTINGS_PRE = [
+    {
+        "phase": "pre",
+        "fn": list,
+        "args": [
             "meta.organisation_options",
+        ],
+        "when": "ctx.operation.new",
+        "result": "organisation_choices",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.organisation_selection.prompt",
+            "meta.dialogs.organisation_selection.mode",
+            "meta.dialogs.organisation_selection.default_count",
+            "ctx.organisation_choices",
+        ],
+        "when": "ctx.operation.new",
+        "result": "organisation",
+    },
+    {
+        "phase": "pre",
+        "fn": list,
+        "args": [
             "meta.version_options",
+        ],
+        "when": "ctx.operation.new",
+        "result": "version_choices",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.version_selection.prompt",
+            "meta.dialogs.version_selection.mode",
+            "meta.dialogs.version_selection.default_count",
+            "ctx.version_choices",
+        ],
+        "when": "ctx.operation.new",
+        "result": "versions",
+    },
+    {
+        "phase": "pre",
+        "fn": list,
+        "args": [
             "meta.media_options",
+        ],
+        "when": "ctx.operation.new",
+        "result": "media_choices",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.media_selection.prompt",
+            "meta.dialogs.media_selection.mode",
+            "meta.dialogs.media_selection.default_count",
+            "ctx.media_choices",
+        ],
+        "when": "ctx.operation.new",
+        "result": "media",
+    },
+    {
+        "phase": "pre",
+        "fn": additional_settings_options,
+        "args": [
             "meta.settings_options",
             "meta.download_missing",
             "meta.incremental_export",
+        ],
+        "when": "ctx.operation.new",
+        "result": "additional_options",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.settings_selection.prompt",
+            "meta.dialogs.settings_selection.mode",
+            "ctx.additional_options.default_count",
+            "ctx.additional_options.options",
+        ],
+        "when": "ctx.operation.new",
+        "result": "selected_settings",
+    },
+    {
+        "phase": "pre",
+        "fn": build_export_settings,
+        "args": [
+            "ctx.operation",
+            "ctx.previous.saved",
+            "ctx.organisation",
+            "ctx.versions",
+            "ctx.media",
+            "ctx.selected_settings",
+            "meta.settings_options",
         ],
         "result": "settings",
     },
@@ -302,12 +446,22 @@ SELECT_SETTINGS_PRE = [
     },
     {
         "phase": "pre",
-        "fn": confirm_export,
+        "fn": export_confirmation_message,
         "args": [
-            APPLICATION_NAME,
             "ctx.paths.destination",
             "ctx.settings",
             "ctx.previous.saved",
+        ],
+        "result": "confirmation_message",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
+            APPLICATION_NAME,
+            "ctx.confirmation_message",
+            "meta.dialogs.export_confirmation.default",
+            "meta.dialogs.export_confirmation.options",
         ],
         "result": "confirmation",
     },
@@ -393,9 +547,18 @@ EXPORT_EXEC = [
             "ctx.running_session",
             "ctx.paths.destination",
             "ctx.report",
-            "ctx.logs.final_log",
         ],
         "result": "description",
+    },
+    {
+        "phase": "exec",
+        "fn": write_log,
+        "args": [
+            "ctx.description",
+            "ctx.logs.progress",
+            "ctx.logs.audit",
+        ],
+        "result": "description_logged",
     },
     {
         "phase": "exec",
@@ -429,7 +592,6 @@ EXPORT_EXEC = [
             "ctx.report",
             "ctx.logs.log",
             "ctx.tools.osxphotos",
-            CAFFEINATE,
             "meta.export_arguments",
         ],
         "result": "export_code",
@@ -457,6 +619,13 @@ EXPORT_EXEC = [
 EXPORT_CLEANUP = [
     {
         "phase": "cleanup",
+        "fn": timestamp,
+        "args": [],
+        "when": "running_session",
+        "result": "finished_at",
+    },
+    {
+        "phase": "cleanup",
         "fn": export_completion_details,
         "args": [
             "ctx.outcome",
@@ -469,6 +638,18 @@ EXPORT_CLEANUP = [
     {
         "phase": "cleanup",
         "fn": finish_session,
+        "args": [
+            "ctx.session",
+            "ctx.running_session",
+            "ctx.outcome.status",
+            "ctx.finished_at",
+        ],
+        "when": "running_session",
+        "result": "finished_session",
+    },
+    {
+        "phase": "cleanup",
+        "fn": write_session_summary,
         "args": [
             "ctx.session",
             "ctx.running_session",
@@ -520,6 +701,7 @@ PIPELINE_STATES: Dict[str, Dict[str, Any]] = {
     "EXPORT": {
         "pipeline": [
             *SELECT_DESTINATION_PRE,
+            *LOAD_SESSION_PRE,
             *SELECT_SETTINGS_PRE,
             *PREPARE_EXPORT_PRE,
             *EXPORT_EXEC,

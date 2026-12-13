@@ -1,0 +1,50 @@
+
+{
+    "FIXED_FIELDS": [
+        "<GROUP>.Modules",
+        "<GROUP>.ModuleFolder",
+        "<GROUP>.CheckFolders",
+        "<GROUP>.CheckFiles"
+    ],
+    "EDITABLE_FIELDS": [
+        "<GROUP>",
+        "<GROUP>.Modules",
+        "<GROUP>.ModuleFolder",
+        "<GROUP>.CheckFolders",
+        "<GROUP>.CheckFiles"
+    ],
+    "EXAMPLE": {
+        "default": {
+            "Modules": [
+                "copy_utils.py",
+                "dialog_utils.py",
+                "display_utils.py",
+                "function_utils.py",
+                "json_utils.py",
+                "logging_utils.py",
+                "package_utils.py",
+                "path_utils.py",
+                "photos_utils.py",
+                "process_utils.py",
+                "session_utils.py",
+                "state_machine_utils.py",
+                "system_utils.py",
+                "test_utils.py"
+            ],
+            "ModuleFolder": "modules",
+            "CheckFolders": [
+                "constants"
+            ],
+            "CheckFiles": [
+                "MacOSLoader.py"
+            ]
+        }
+    },
+    "DESCRIPTION": {
+        "<GROUP>": "Named function inspection configuration.",
+        "<GROUP>.Modules": "Required. Python module filenames available in the selection menu.",
+        "<GROUP>.ModuleFolder": "Required. Directory containing the configured Python modules.",
+        "<GROUP>.CheckFolders": "Required. Additional directories recursively scanned for function usage.",
+        "<GROUP>.CheckFiles": "Required. Individual Python files scanned for function usage."
+    }
+}

@@ -3,9 +3,11 @@
 """
 package_utils.py
 
-Generic macOS package checking and installation using Homebrew.
+Generic macOS executable and package checking,
+with package installation using Homebrew.
 """
 
+import os
 import shutil
 import subprocess
 
@@ -19,15 +21,6 @@ PACKAGE_MANAGER = "brew"
 PACKAGE_MANAGER_PATHS = (
     "/opt/homebrew/bin/brew",
     "/usr/local/bin/brew",
-)
-
-CHECK_ARGUMENTS = (
-    "list",
-    "--versions",
-)
-
-INSTALL_ARGUMENTS = (
-    "install",
 )
 
 
@@ -52,13 +45,16 @@ def get_package_manager() -> str | None:
 # ---------------------------------------------------------------------
 
 def check_package(package: str) -> bool:
-    """Check whether a Homebrew package is installed."""
+    """Check whether an executable or Homebrew package is installed."""
+    if os.path.isabs(package):
+        return shutil.which(package) is not None
     executable = get_package_manager()
     if not executable:
         return False
     arguments = [
         executable,
-        *CHECK_ARGUMENTS,
+        "list",
+        "--versions",
         package,
     ]
     try:
@@ -78,7 +74,24 @@ def check_package(package: str) -> bool:
 # ---------------------------------------------------------------------
 
 def ensure_dependencies_installed(packages: list[str]) -> bool:
-    """Install the supplied Homebrew packages."""
+    """Install missing Homebrew packages and verify required executables."""
+    if not packages:
+        return True
+    missing_commands = [
+        package
+        for package in packages
+        if os.path.isabs(package)
+        and shutil.which(package) is None
+    ]
+    if missing_commands:
+        for command in missing_commands:
+            print(f"[ERROR] Required executable unavailable: {command}")
+        return False
+    packages = [
+        package
+        for package in packages
+        if not os.path.isabs(package)
+    ]
     if not packages:
         return True
     executable = get_package_manager()
@@ -88,7 +101,7 @@ def ensure_dependencies_installed(packages: list[str]) -> bool:
         return False
     arguments = [
         executable,
-        *INSTALL_ARGUMENTS,
+        "install",
         "--",
         *packages,
     ]

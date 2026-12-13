@@ -15,13 +15,6 @@ from modules.system_utils import expand_path
 
 
 # ---------------------------------------------------------------------
-# CONSTANTS
-# ---------------------------------------------------------------------
-
-JSON_ENCODING = "utf-8"
-
-
-# ---------------------------------------------------------------------
 # JSON LOADING
 # ---------------------------------------------------------------------
 
@@ -32,7 +25,7 @@ def load_json(filename: str | Path) -> Any:
     if not path.is_file():
         raise FileNotFoundError(f"JSON file not found: {path}")
     try:
-        with path.open(encoding=JSON_ENCODING) as stream:
+        with path.open(encoding="utf-8") as stream:
             data = json.load(stream)
     except json.JSONDecodeError as error:
         raise ValueError(

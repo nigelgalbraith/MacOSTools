@@ -12,39 +12,56 @@ from typing import Any, Dict
 
 from modules.display_utils import display_config_doc
 
+from modules.state_machine_utils import repeat_pipeline_steps
+
 from modules.path_utils import (
-    destination_details,
+    validate_destination,
+    validate_saved_sources,
     validate_log_directory,
+    check_sources,
 )
 
 from modules.session_utils import (
     session_path,
+    load_session,
     start_session,
+    finish_session,
 )
 
 from modules.logging_utils import (
     prepare_logs,
     timestamp,
-    finish_session,
+    write_log,
+    write_session_summary,
 )
 
 from modules.process_utils import (
     acquire_lock,
     release_lock,
-    require_commands,
 )
 
 from modules.dialog_utils import (
+    Cancelled,
     select_single_destination,
+    select_options,
+    select_paths,
+    show_dialog,
 )
 
 from modules.copy_utils import (
-    load_copy_session,
     validate_copy_session,
-    select_copy_settings,
+    resolve_saved_session,
+    copy_operation_message,
+    resolve_copy_operation,
+    source_selection_menu,
+    source_selection_action,
+    add_sources,
+    source_list_message,
+    source_removal_options,
+    remove_source,
+    build_copy_settings,
     build_copy_arguments,
-    check_sources,
-    confirm_copy,
+    copy_confirmation_message,
     copy_session_data,
     describe_copy,
     run_copy,
@@ -76,7 +93,7 @@ VALIDATION_CONFIG = {
         "maximum_source_count": int,
         "default_copy_arguments": list,
         "copy_options": dict,
-        "source_options": list,
+        "dialogs": dict,
         "audit_pattern": str,
     },
 }
@@ -86,14 +103,27 @@ VALIDATION_CONFIG = {
 # SECONDARY VALIDATION
 # ---------------------------------------------------------------------
 
-SECONDARY_VALIDATION = {}
+SECONDARY_VALIDATION = {
+    "dialogs": {
+        "required_job_fields": {
+            "copy_operation": dict,
+            "invalid_session": dict,
+            "source_selection": dict,
+            "file_selection": dict,
+            "folder_selection": dict,
+            "source_removal": dict,
+            "copy_mode": dict,
+            "copy_confirmation": dict,
+        },
+    },
+}
 
 
 # ---------------------------------------------------------------------
 # USER REQUIREMENTS
 # ---------------------------------------------------------------------
 
-REQUIRED_USER = ""
+REQUIRED_USER = "standard"
 
 
 # ---------------------------------------------------------------------
@@ -113,17 +143,11 @@ OPTIONAL_PLAN_COLUMNS = {}
 # DEPENDENCIES
 # ---------------------------------------------------------------------
 
-DEPENDENCIES = []
-
-RSYNC      = "/usr/bin/rsync"
-CAFFEINATE = "/usr/bin/caffeinate"
-OSASCRIPT  = "/usr/bin/osascript"
-
-REQUIRED_COMMANDS = (
-    RSYNC,
-    CAFFEINATE,
-    OSASCRIPT,
-)
+DEPENDENCIES = [
+    "/usr/bin/rsync",
+    "/usr/bin/caffeinate",
+    "/usr/bin/osascript",
+]
 
 
 # ---------------------------------------------------------------------
@@ -181,14 +205,6 @@ ACTIONS: Dict[str, Dict[str, Any]] = {
 SELECT_DESTINATION_PRE = [
     {
         "phase": "pre",
-        "fn": require_commands,
-        "args": [
-            REQUIRED_COMMANDS,
-        ],
-        "result": "dependencies_valid",
-    },
-    {
-        "phase": "pre",
         "fn": acquire_lock,
         "args": [
             APPLICATION_NAME,
@@ -206,7 +222,7 @@ SELECT_DESTINATION_PRE = [
     },
     {
         "phase": "pre",
-        "fn": destination_details,
+        "fn": validate_destination,
         "args": [
             "ctx.selected",
             "meta.log_folder_name",
@@ -235,13 +251,13 @@ SELECT_DESTINATION_PRE = [
 
 
 # ---------------------------------------------------------------------
-# PIPELINE - SELECT SOURCES
+# PIPELINE - LOAD PREVIOUS SESSION
 # ---------------------------------------------------------------------
 
-SELECT_SOURCES_PRE = [
+LOAD_SESSION_PRE = [
     {
         "phase": "pre",
-        "fn": load_copy_session,
+        "fn": load_session,
         "args": [
             "ctx.session",
         ],
@@ -254,7 +270,6 @@ SELECT_SOURCES_PRE = [
             "ctx.saved_session",
             "ctx.paths.destination",
             "meta.copy_options",
-            "meta.log_folder_name",
             "meta.minimum_source_count",
             "meta.maximum_source_count",
         ],
@@ -262,29 +277,268 @@ SELECT_SOURCES_PRE = [
     },
     {
         "phase": "pre",
-        "fn": select_copy_settings,
+        "fn": validate_saved_sources,
         "args": [
+            "ctx.previous.saved.sources",
             "ctx.paths.destination",
-            "ctx.previous.saved",
-            "ctx.previous.invalid",
-            APPLICATION_NAME,
-            "meta.copy_options",
-            "meta.source_options",
             "meta.log_folder_name",
-            "meta.minimum_source_count",
-            "meta.maximum_source_count",
         ],
-        "result": "settings",
+        "when": "ctx.previous.saved",
+        "result": "saved_sources",
     },
     {
         "phase": "pre",
-        "fn": build_copy_arguments,
+        "fn": resolve_saved_session,
         "args": [
-            "ctx.settings.mode",
-            "meta.copy_options",
-            "meta.default_copy_arguments",
+            "ctx.previous",
+            "ctx.saved_sources",
         ],
-        "result": "arguments",
+        "result": "previous",
+    },
+    {
+        "phase": "pre",
+        "fn": copy_operation_message,
+        "args": [
+            "ctx.paths.destination",
+            "ctx.previous.saved",
+        ],
+        "when": "ctx.previous.saved",
+        "result": "operation_message",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.invalid_session.message",
+            "meta.dialogs.invalid_session.default",
+            "meta.dialogs.invalid_session.options",
+        ],
+        "when": "ctx.previous.invalid",
+        "result": "operation_choice",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
+            APPLICATION_NAME,
+            "ctx.operation_message",
+            "meta.dialogs.copy_operation.default",
+            "meta.dialogs.copy_operation.options",
+        ],
+        "when": "ctx.previous.saved",
+        "result": "operation_choice",
+    },
+    {
+        "phase": "pre",
+        "fn": resolve_copy_operation,
+        "args": [
+            "ctx.previous",
+            "ctx.operation_choice",
+        ],
+        "result": "operation",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - SOURCE SELECTION LOOP
+# ---------------------------------------------------------------------
+
+SOURCE_SELECTION_PRE = [
+    {
+        "phase": "pre",
+        "fn": source_selection_menu,
+        "args": [
+            "ctx.sources",
+            "meta.dialogs.source_selection.prompt",
+            "meta.dialogs.source_selection.options",
+            "meta.minimum_source_count",
+            "meta.maximum_source_count",
+        ],
+        "result": "source_menu",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "ctx.source_menu.prompt",
+            "meta.dialogs.source_selection.mode",
+            "meta.dialogs.source_selection.default_count",
+            "ctx.source_menu.options",
+        ],
+        "result": "source_choice",
+    },
+    {
+        "phase": "pre",
+        "fn": source_selection_action,
+        "args": [
+            "ctx.source_choice",
+        ],
+        "result": "source_action",
+    },
+    {
+        "phase": "pre",
+        "fn": select_paths,
+        "args": [
+            "files",
+            "meta.dialogs.file_selection.prompt",
+        ],
+        "when": "ctx.source_action.add_files",
+        "result": "selected_files",
+    },
+    {
+        "phase": "pre",
+        "fn": add_sources,
+        "args": [
+            "ctx.sources",
+            "ctx.selected_files",
+            "ctx.paths.destination",
+            "meta.log_folder_name",
+            "meta.maximum_source_count",
+        ],
+        "when": "ctx.source_action.add_files",
+        "result": "sources",
+    },
+    {
+        "phase": "pre",
+        "fn": select_paths,
+        "args": [
+            "folders",
+            "meta.dialogs.folder_selection.prompt",
+        ],
+        "when": "ctx.source_action.add_folders",
+        "result": "selected_folders",
+    },
+    {
+        "phase": "pre",
+        "fn": add_sources,
+        "args": [
+            "ctx.sources",
+            "ctx.selected_folders",
+            "ctx.paths.destination",
+            "meta.log_folder_name",
+            "meta.maximum_source_count",
+        ],
+        "when": "ctx.source_action.add_folders",
+        "result": "sources",
+    },
+    {
+        "phase": "pre",
+        "fn": source_list_message,
+        "args": [
+            "ctx.sources",
+        ],
+        "when": "ctx.source_action.view_sources",
+        "result": "source_message",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
+            APPLICATION_NAME,
+            "ctx.source_message",
+            "OK",
+            ["OK"],
+        ],
+        "when": "ctx.source_action.view_sources",
+        "result": "sources_viewed",
+    },
+    {
+        "phase": "pre",
+        "fn": source_removal_options,
+        "args": [
+            "ctx.sources",
+        ],
+        "when": "ctx.source_action.remove_sources",
+        "result": "removal_options",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.source_removal.prompt",
+            "meta.dialogs.source_removal.mode",
+            "meta.dialogs.source_removal.default_count",
+            "ctx.removal_options",
+        ],
+        "when": "ctx.source_action.remove_sources",
+        "result": "removal_choice",
+    },
+    {
+        "phase": "pre",
+        "fn": remove_source,
+        "args": [
+            "ctx.sources",
+            "ctx.removal_choice",
+        ],
+        "when": "ctx.source_action.remove_sources",
+        "result": "sources",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - SELECT SOURCES
+# ---------------------------------------------------------------------
+
+SELECT_SOURCES_PRE = [
+    {
+        "phase": "pre",
+        "fn": list,
+        "args": [],
+        "when": "ctx.operation.new",
+        "result": "sources",
+    },
+    {
+        "phase": "pre",
+        "fn": repeat_pipeline_steps,
+        "args": [
+            "job",
+            "meta",
+            "ctx",
+            SOURCE_SELECTION_PRE,
+            ["ctx.source_action.continue"],
+            "SELECT_SOURCES",
+            (Cancelled,),
+        ],
+        "when": "ctx.operation.new",
+        "result": "selection_complete",
+    },
+    {
+        "phase": "pre",
+        "fn": list,
+        "args": [
+            "meta.copy_options",
+        ],
+        "when": "ctx.operation.new",
+        "result": "copy_modes",
+    },
+    {
+        "phase": "pre",
+        "fn": select_options,
+        "args": [
+            APPLICATION_NAME,
+            "meta.dialogs.copy_mode.prompt",
+            "meta.dialogs.copy_mode.mode",
+            "meta.dialogs.copy_mode.default_count",
+            "ctx.copy_modes",
+        ],
+        "when": "ctx.operation.new",
+        "result": "copy_mode",
+    },
+    {
+        "phase": "pre",
+        "fn": build_copy_settings,
+        "args": [
+            "ctx.operation",
+            "ctx.previous.saved",
+            "ctx.sources",
+            "ctx.copy_mode",
+        ],
+        "result": "settings",
     },
     {
         "phase": "pre",
@@ -298,12 +552,32 @@ SELECT_SOURCES_PRE = [
     },
     {
         "phase": "pre",
-        "fn": confirm_copy,
+        "fn": build_copy_arguments,
         "args": [
-            APPLICATION_NAME,
+            "ctx.settings.mode",
+            "meta.copy_options",
+            "meta.default_copy_arguments",
+        ],
+        "result": "arguments",
+    },
+    {
+        "phase": "pre",
+        "fn": copy_confirmation_message,
+        "args": [
             "ctx.paths.destination",
             "ctx.sources_valid",
             "ctx.settings.mode",
+        ],
+        "result": "confirmation_message",
+    },
+    {
+        "phase": "pre",
+        "fn": show_dialog,
+        "args": [
+            APPLICATION_NAME,
+            "ctx.confirmation_message",
+            "meta.dialogs.copy_confirmation.default",
+            "meta.dialogs.copy_confirmation.options",
         ],
         "result": "confirmation",
     },
@@ -370,9 +644,18 @@ COPY_EXEC = [
         "fn": describe_copy,
         "args": [
             "ctx.running_session",
-            "ctx.logs.final_log",
         ],
         "result": "description",
+    },
+    {
+        "phase": "exec",
+        "fn": write_log,
+        "args": [
+            "ctx.description",
+            "ctx.logs.progress",
+            "ctx.logs.audit",
+        ],
+        "result": "description_logged",
     },
     {
         "phase": "exec",
@@ -383,8 +666,6 @@ COPY_EXEC = [
             "ctx.arguments",
             "ctx.logs.log",
             "meta.log_folder_name",
-            CAFFEINATE,
-            RSYNC,
         ],
         "result": "copy_code",
         "exit_code": True,
@@ -399,6 +680,13 @@ COPY_EXEC = [
 COPY_CLEANUP = [
     {
         "phase": "cleanup",
+        "fn": timestamp,
+        "args": [],
+        "when": "running_session",
+        "result": "finished_at",
+    },
+    {
+        "phase": "cleanup",
         "fn": copy_completion_details,
         "args": [
             "ctx.outcome",
@@ -409,6 +697,18 @@ COPY_CLEANUP = [
     {
         "phase": "cleanup",
         "fn": finish_session,
+        "args": [
+            "ctx.session",
+            "ctx.running_session",
+            "ctx.outcome.status",
+            "ctx.finished_at",
+        ],
+        "when": "running_session",
+        "result": "finished_session",
+    },
+    {
+        "phase": "cleanup",
+        "fn": write_session_summary,
         "args": [
             "ctx.session",
             "ctx.running_session",
@@ -460,6 +760,7 @@ PIPELINE_STATES: Dict[str, Dict[str, Any]] = {
     "COPY": {
         "pipeline": [
             *SELECT_DESTINATION_PRE,
+            *LOAD_SESSION_PRE,
             *SELECT_SOURCES_PRE,
             *PREPARE_COPY_PRE,
             *COPY_EXEC,

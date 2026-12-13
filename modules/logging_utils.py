@@ -4,7 +4,7 @@
 logging_utils.py
 
 Session timestamps, progress logs, filtered audit logs
-and session finalisation.
+and session summaries.
 """
 
 import os
@@ -16,28 +16,6 @@ from pathlib import Path
 from time import monotonic
 from typing import Callable, Optional
 
-from modules.session_utils import write_session
-
-
-# ---------------------------------------------------------------------
-# CONSTANTS
-# ---------------------------------------------------------------------
-
-LOG_ENCODING     = "utf-8"
-LOG_EXTENSION    = ".txt"
-TIMESTAMP_FORMAT = "%Y-%m-%d %H:%M:%S %z"
-FILENAME_FORMAT  = "%Y-%m-%d_%H-%M-%S"
-
-SECONDS_PER_HOUR   = 3600
-SECONDS_PER_MINUTE = 60
-
-INVALID_PATH_CHARACTERS = (
-    "/",
-    "\n",
-    "\r",
-    "\0",
-)
-
 
 # ---------------------------------------------------------------------
 # TIMESTAMPS
@@ -45,9 +23,10 @@ INVALID_PATH_CHARACTERS = (
 
 def timestamp() -> str:
     """Return the local timestamp including its UTC offset."""
+    timestamp_format = "%Y-%m-%d %H:%M:%S %z"
     current = datetime.now()
     local = current.astimezone()
-    formatted = local.strftime(TIMESTAMP_FORMAT)
+    formatted = local.strftime(timestamp_format)
     return formatted
 
 
@@ -60,17 +39,25 @@ def log_paths(
     prefix: str,
 ) -> tuple[Path, Path, str]:
     """Create unique progress and audit log files."""
+    log_extension = ".txt"
+    filename_format = "%Y-%m-%d_%H-%M-%S_%f"
+    invalid_path_characters = (
+        "/",
+        "\n",
+        "\r",
+        "\0",
+    )
     if not prefix:
         raise ValueError("Log prefix cannot be empty.")
-    for character in INVALID_PATH_CHARACTERS:
+    for character in invalid_path_characters:
         if character in prefix:
             raise ValueError("Invalid log prefix.")
     current = datetime.now()
-    stamp = current.strftime(FILENAME_FORMAT)
+    stamp = current.strftime(filename_format)
     process_id = os.getpid()
     suffix = f"{stamp}_{process_id}"
-    progress = directory / f"{prefix}Progress_{suffix}{LOG_EXTENSION}"
-    audit = directory / f"{prefix}Audit_{suffix}{LOG_EXTENSION}"
+    progress = directory / f"{prefix}Progress_{suffix}{log_extension}"
+    audit = directory / f"{prefix}Audit_{suffix}{log_extension}"
     progress.touch(exist_ok=False)
     try:
         audit.touch(exist_ok=False)
@@ -91,15 +78,16 @@ def write_log(
     pattern: Optional[str] = None,
 ) -> None:
     """Write live progress and optionally filtered audit output."""
+    log_encoding = "utf-8"
     print(message, flush=True)
-    with progress.open("a", encoding=LOG_ENCODING) as stream:
+    with progress.open("a", encoding=log_encoding) as stream:
         stream.write(message + "\n")
     if pattern is None:
         matched = True
     else:
         matched = re.search(pattern, message, re.IGNORECASE)
     if matched:
-        with audit.open("a", encoding=LOG_ENCODING) as stream:
+        with audit.open("a", encoding=log_encoding) as stream:
             stream.write(message + "\n")
 
 
@@ -132,10 +120,10 @@ def prepare_logs(
 
 
 # ---------------------------------------------------------------------
-# SESSION FINALISATION
+# SESSION SUMMARY
 # ---------------------------------------------------------------------
 
-def finish_session(
+def write_session_summary(
     session: Path,
     data: dict,
     status: str,
@@ -146,19 +134,13 @@ def finish_session(
     audit: Path,
     extra: str = "",
 ) -> int:
-    """Persist the final status and write a session summary."""
-    finished = timestamp()
-    data["status"] = status
-    data["last_run"] = finished
-    try:
-        write_session(session, data)
-    except OSError as error:
-        log(f"ERROR: Unable to save final session: {error}")
-        code = code or 1
+    """Write the final session summary."""
+    seconds_per_hour = 3600
+    seconds_per_minute = 60
     current = monotonic()
     elapsed = int(current - started)
-    hours, remainder = divmod(elapsed, SECONDS_PER_HOUR)
-    minutes, seconds = divmod(remainder, SECONDS_PER_MINUTE)
+    hours, remainder = divmod(elapsed, seconds_per_hour)
+    minutes, seconds = divmod(remainder, seconds_per_minute)
     message = (
         "\nSESSION SUMMARY\n"
         f'Started: {data["started_at"]}\n'
@@ -172,4 +154,4 @@ def finish_session(
         f"{extra}"
     )
     log(message)
-    return code
+    return 0

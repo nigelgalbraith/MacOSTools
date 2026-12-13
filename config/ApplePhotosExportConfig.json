@@ -78,6 +78,50 @@
             "Download Missing iCloud Originals",
             "Incremental Export"
         ],
+        "dialogs": {
+            "export_operation": {
+                "options": {
+                    "cancel": "Cancel",
+                    "new": "New Export",
+                    "resume": "Resume Export"
+                },
+                "default": "resume"
+            },
+            "invalid_session": {
+                "message": "The previous export session could not be read or contains invalid settings.\n\nStart a new export configuration?",
+                "options": {
+                    "cancel": "Cancel",
+                    "new": "New Export"
+                },
+                "default": "new"
+            },
+            "organisation_selection": {
+                "prompt": "Select export organisation:",
+                "mode": "single",
+                "default_count": 1
+            },
+            "version_selection": {
+                "prompt": "Select photograph and video versions:",
+                "mode": "single",
+                "default_count": 1
+            },
+            "media_selection": {
+                "prompt": "Select media type:",
+                "mode": "single",
+                "default_count": 1
+            },
+            "settings_selection": {
+                "prompt": "Select additional export settings. Hold Command to select multiple options:",
+                "mode": "multiple"
+            },
+            "export_confirmation": {
+                "options": {
+                    "cancel": "Cancel",
+                    "start": "Start Export"
+                },
+                "default": "start"
+            }
+        },
         "audit_pattern": "exported|exporting|copied|updated|skipped|missing|error|failed|warning|processed:|elapsed time:|^started:|^operation:|^previous run:|^destination:|^organisation:|^versions:|^media type:|^icloud downloads:|^incremental export:|^checking|^installing|^starting|^apple photos export|^====",
         "summary_pattern": "Processed:.*missing:.*error:",
         "error_pattern": "missing: [1-9][0-9]*|error: [1-9][0-9]*",

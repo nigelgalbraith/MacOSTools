@@ -8,6 +8,7 @@ argument resolution, step conditions, and pipeline execution.
 
 Supports preparation, execution and cleanup phases. Pipeline steps may
 optionally enable fail-fast execution and command exit-code validation.
+Repeated preparation steps reuse the same pipeline executor.
 """
 
 from __future__ import annotations
@@ -103,7 +104,7 @@ def check_when(cond: Any, job: str, meta: Dict[str, Any], ctx: Dict[str, Any]) -
     if isinstance(cond, str):
         if " or " in cond:
             return any(check_when(part.strip(), job, meta, ctx) for part in cond.split(" or "))
-        valid = cond in ("job", "meta") or cond in ctx or cond in meta or cond.startswith("meta.")
+        valid = cond in ("job", "meta") or cond in ctx or cond in meta or cond.startswith(("meta.", "ctx."))
         result = valid and bool(resolve_arg(cond, job, meta, ctx))
         if result:
             print(f"[OK] Condition met: {cond}")
@@ -117,12 +118,24 @@ def check_when(cond: Any, job: str, meta: Dict[str, Any], ctx: Dict[str, Any]) -
 # PIPELINE EXECUTION
 # ---------------------------------------------------------------------
 
+class _PipelineStopped(Exception):
+    """Propagate an unsuccessful repeated pipeline without changing its outcome."""
+
+    def __init__(self, entry: Dict[str, Any]) -> None:
+        super().__init__(entry.get("error", entry.get("reason", "Pipeline stopped.")))
+        self.details = {
+            key: entry[key]
+            for key in ("status", "error", "reason", "error_type", "exit_code")
+            if key in entry
+        }
+
+
 def run_pipeline_steps(
     job: Optional[str], meta: Dict[str, Any], pipeline: List[Dict[str, Any]],
     *, phase: str, label: str, ctx: Dict[str, Any],
     fail_fast: bool = False,
     interruption_codes: tuple = (),
-    cancelled_exception: Optional[type[Exception]] = None,
+    cancelled_exception: Optional[type[Exception] | tuple[type[Exception], ...]] = None,
 ) -> bool:
     """Execute one phase; ctx belongs to one run and is shared across phases.
 
@@ -196,13 +209,19 @@ def run_pipeline_steps(
                     print(f"[ERROR] {entry['step']} failed → exit status {value}")
                     if fail_fast and phase != "cleanup":
                         stopped = True
-        except KeyboardInterrupt:
+        except _PipelineStopped as exc:
+            entry.update(exc.details)
+            phase_success = False
+            if phase != "cleanup":
+                stopped = True
+        except KeyboardInterrupt as exc:
             if not fail_fast and phase != "cleanup":
                 raise
-            entry.update(status="interrupted", error="Interrupted by user")
+            code = getattr(exc, "exit_code", 130)
+            entry.update(status="interrupted", error="Interrupted by user", exit_code=code)
             previous_outcome = ctx.get("outcome", {})
             if phase != "cleanup" or previous_outcome.get("code", 0) == 0:
-                ctx["outcome"] = {"status": "INTERRUPTED", "code": 130}
+                ctx["outcome"] = {"status": "INTERRUPTED", "code": code}
             phase_success = False
             if phase != "cleanup":
                 stopped = True
@@ -243,3 +262,46 @@ def run_pipeline_steps(
     suffix = f" ({phase})" if phase != "exec" else ""
     print(f"{label}{suffix}: {'Success' if success else 'Failed'}")
     return success
+
+
+# ---------------------------------------------------------------------
+# REPEATED PIPELINE EXECUTION
+# ---------------------------------------------------------------------
+
+def repeat_pipeline_steps(
+    job: Optional[str],
+    meta: Dict[str, Any],
+    ctx: Dict[str, Any],
+    pipeline: List[Dict[str, Any]],
+    until: List[Any],
+    label: str,
+    cancelled_exceptions: tuple[type[Exception], ...] = (),
+) -> bool:
+    """Repeat preparation steps until the configured condition is met."""
+    if not pipeline or any(step.get("phase") != "pre" for step in pipeline):
+        raise ValueError("Repeated pipelines require preparation steps.")
+    if not isinstance(until, list) or not until:
+        raise ValueError("Repeated pipelines require a completion condition.")
+    history = ctx.setdefault("steps", [])
+    while True:
+        start = len(history)
+        success = run_pipeline_steps(
+            job,
+            meta,
+            pipeline,
+            phase="pre",
+            label=label,
+            ctx=ctx,
+            fail_fast=True,
+            cancelled_exception=cancelled_exceptions,
+        )
+        entries = history[start:]
+        if not success:
+            for entry in entries:
+                if entry["status"] in ("failed", "cancelled", "interrupted"):
+                    raise _PipelineStopped(entry)
+            raise RuntimeError("Repeated pipeline failed.")
+        if check_when(until, job, meta, ctx):
+            return True
+        if not any(entry["status"] == "success" for entry in entries):
+            raise RuntimeError("Repeated pipeline has no executable steps.")

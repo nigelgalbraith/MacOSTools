@@ -3,7 +3,7 @@
 """
 photos_utils.py
 
-Apple Photos session validation, settings selection, dependency
+Apple Photos session validation, settings processing, dependency
 management, argument construction and export operations.
 """
 
@@ -13,80 +13,18 @@ import re
 from pathlib import Path
 from typing import Callable, Optional
 
-from modules.dialog_utils import select_options, show_dialog
 from modules.process_utils import run_command
-from modules.session_utils import read_session
 
 
 # ---------------------------------------------------------------------
 # CONSTANTS
 # ---------------------------------------------------------------------
 
-ENABLED            = "Enabled"
-DISABLED           = "Disabled"
-RUNNING            = "RUNNING"
-COMPLETED          = "COMPLETED"
-COMPLETED_ERRORS   = "COMPLETED WITH ERRORS"
-CHECK_REPORT       = "FINISHED - CHECK REPORT"
-NEW_EXPORT         = "New Export"
-RESUME_EXPORT      = "Resume Export"
-UV_EXECUTABLE      = "uv"
-OSXPHOTOS_PACKAGE  = "osxphotos"
-OSXPHOTOS_COMMAND  = "export"
-UV_ENVIRONMENT_KEY = "MACOSTOOLS_UV"
-UV_BIN_KEY         = "UV_TOOL_BIN_DIR"
-REPORT_EXTENSION   = ".csv"
-REPORT_ENCODING    = "utf-8"
-
-VALID_SETTING_VALUES = (
-    ENABLED,
-    DISABLED,
-)
-
 REQUIRED_SESSION_FIELDS = (
     "status",
     "started_at",
     "last_run",
 )
-
-CAFFEINATE_ARGUMENTS = [
-    "-dims",
-]
-
-INSTALL_ARGUMENTS = [
-    "tool",
-    "install",
-    "--python",
-]
-
-EXPORT_ENVIRONMENT = {
-    "PYTHONUNBUFFERED": "1",
-    "NO_COLOR": "1",
-}
-
-
-# ---------------------------------------------------------------------
-# SESSION LOADING
-# ---------------------------------------------------------------------
-
-def load_export_session(session: Path) -> dict:
-    """Read a previous export session if one exists."""
-    if not session.is_file():
-        return {
-            "saved": None,
-            "invalid": False,
-        }
-    try:
-        saved = read_session(session)
-    except (OSError, ValueError, TypeError):
-        return {
-            "saved": None,
-            "invalid": True,
-        }
-    return {
-        "saved": saved,
-        "invalid": False,
-    }
 
 
 # ---------------------------------------------------------------------
@@ -128,9 +66,9 @@ def validate_session(
         return invalid
     if media not in media_choices:
         return invalid
-    if cloud not in VALID_SETTING_VALUES:
+    if cloud not in ("Enabled", "Disabled"):
         return invalid
-    if update not in VALID_SETTING_VALUES:
+    if update not in ("Enabled", "Disabled"):
         return invalid
     for key in REQUIRED_SESSION_FIELDS:
         value = saved.get(key)
@@ -145,94 +83,69 @@ def validate_session(
 
 
 # ---------------------------------------------------------------------
+# EXPORT OPERATION
+# ---------------------------------------------------------------------
+
+def export_operation_message(
+    destination: Path,
+    saved: dict,
+) -> str:
+    """Build the previous export session message."""
+    status = saved["status"]
+    if status == "RUNNING":
+        status = (
+            "INTERRUPTED "
+            "(previous run did not record an end)"
+        )
+    message = (
+        "Previous export detected\n\n"
+        f'Last started: {saved["started_at"]}\n'
+        f'Last updated: {saved["last_run"]}\n'
+        f"Status: {status}\n\n"
+        f'Organisation: {saved["organisation"]}\n'
+        f'Versions: {saved["versions"]}\n'
+        f'Media: {saved["media"]}\n'
+        f'iCloud downloads: {saved["download_missing"]}\n'
+        f'Incremental export: {saved["incremental_export"]}\n\n'
+        f"Destination:\n{destination}"
+    )
+    if saved["incremental_export"] == "Disabled":
+        message += (
+            "\n\nResume enables incremental export "
+            "to avoid re-exporting unchanged files."
+        )
+    return message
+
+
+def resolve_export_operation(
+    previous: dict,
+    choice: Optional[str],
+) -> dict:
+    """Determine whether to configure or resume an export."""
+    saved = previous["saved"]
+    invalid = previous["invalid"]
+    if choice is None and saved is None and not invalid:
+        choice = "new"
+    if choice not in ("new", "resume"):
+        raise ValueError("Invalid export operation.")
+    if choice == "resume" and (saved is None or invalid):
+        raise ValueError("No valid export session to resume.")
+    return {
+        "new": choice == "new",
+        "resume": choice == "resume",
+    }
+
+
+# ---------------------------------------------------------------------
 # EXPORT SETTINGS
 # ---------------------------------------------------------------------
 
-def select_settings(
-    destination: Path,
-    saved: Optional[dict],
-    invalid_session: bool,
-    application_name: str,
-    organisation_choices: dict,
-    version_choices: dict,
-    media_choices: dict,
+def additional_settings_options(
     settings_options: list[str],
     download_missing: bool,
     incremental_export: bool,
 ) -> dict:
-    """Resume previous settings or select a new export configuration."""
-    if invalid_session:
-        message = (
-            "The previous export session could not be read or "
-            "contains invalid settings.\n\n"
-            "Start a new export configuration?"
-        )
-        show_dialog(
-            application_name,
-            message,
-            NEW_EXPORT,
-            ["Cancel", NEW_EXPORT],
-        )
-    if saved is not None:
-        status = saved["status"]
-        if status == RUNNING:
-            status = (
-                "INTERRUPTED "
-                "(previous run did not record an end)"
-            )
-        message = (
-            "Previous export detected\n\n"
-            f'Last started: {saved["started_at"]}\n'
-            f'Last updated: {saved["last_run"]}\n'
-            f"Status: {status}\n\n"
-            f'Organisation: {saved["organisation"]}\n'
-            f'Versions: {saved["versions"]}\n'
-            f'Media: {saved["media"]}\n'
-            f'iCloud downloads: {saved["download_missing"]}\n'
-            f'Incremental export: {saved["incremental_export"]}\n\n'
-            f"Destination:\n{destination}"
-        )
-        if saved["incremental_export"] == DISABLED:
-            message += (
-                "\n\nResume enables incremental export "
-                "to avoid re-exporting unchanged files."
-            )
-        choice = show_dialog(
-            application_name,
-            message,
-            RESUME_EXPORT,
-            ["Cancel", NEW_EXPORT, RESUME_EXPORT],
-        )
-        if choice == RESUME_EXPORT:
-            data = saved.copy()
-            data["operation"] = RESUME_EXPORT
-            data["previous_run"] = saved["started_at"]
-            data["incremental_export"] = ENABLED
-            return data
-    organisation_options = list(organisation_choices)
-    organisation = select_options(
-        application_name,
-        "Select export organisation:",
-        "single",
-        1,
-        organisation_options,
-    )
-    version_options = list(version_choices)
-    versions = select_options(
-        application_name,
-        "Select photograph and video versions:",
-        "single",
-        1,
-        version_options,
-    )
-    media_options = list(media_choices)
-    media = select_options(
-        application_name,
-        "Select media type:",
-        "single",
-        1,
-        media_options,
-    )
+    """Order additional settings with enabled defaults first."""
     if len(settings_options) != 2:
         raise ValueError("Exactly two additional export settings are required.")
     if settings_options[0] == settings_options[1]:
@@ -247,45 +160,65 @@ def select_settings(
         default_options.append(settings_options[1])
     else:
         other_options.append(settings_options[1])
-    ordered_options = default_options + other_options
-    default_count = len(default_options)
-    settings = select_options(
-        application_name,
-        "Select additional export settings. "
-        "Hold Command to select multiple options:",
-        "multiple",
-        default_count,
-        ordered_options,
-    )
-    cloud = DISABLED
-    update = DISABLED
-    if settings_options[0] in settings:
-        cloud = ENABLED
-    if settings_options[1] in settings:
-        update = ENABLED
-    data = {
+    return {
+        "options": default_options + other_options,
+        "default_count": len(default_options),
+    }
+
+
+def build_export_settings(
+    operation: dict,
+    saved: Optional[dict],
+    organisation: Optional[str],
+    versions: Optional[str],
+    media: Optional[str],
+    selected_settings: Optional[list[str]],
+    settings_options: list[str],
+) -> dict:
+    """Return the selected or restored export settings."""
+    if operation["resume"] and saved is not None:
+        data = saved.copy()
+        data["operation"] = "Resume Export"
+        data["previous_run"] = saved["started_at"]
+        data["incremental_export"] = "Enabled"
+        return data
+    if not operation["new"] or not organisation or not versions or not media:
+        raise ValueError("Invalid export settings.")
+    if len(settings_options) != 2:
+        raise ValueError("Exactly two additional export settings are required.")
+    if settings_options[0] == settings_options[1]:
+        raise ValueError("Export settings must have distinct names.")
+    if selected_settings is None:
+        raise ValueError("Additional export settings were not selected.")
+    if any(setting not in settings_options for setting in selected_settings):
+        raise ValueError("Invalid additional export setting.")
+    cloud = "Disabled"
+    update = "Disabled"
+    if settings_options[0] in selected_settings:
+        cloud = "Enabled"
+    if settings_options[1] in selected_settings:
+        update = "Enabled"
+    return {
         "organisation": organisation,
         "versions": versions,
         "media": media,
         "download_missing": cloud,
         "incremental_export": update,
-        "operation": NEW_EXPORT,
+        "operation": "New Export",
         "previous_run": "None",
     }
-    return data
 
 
 # ---------------------------------------------------------------------
 # EXPORT CONFIRMATION
 # ---------------------------------------------------------------------
 
-def confirm_export(
-    application_name: str,
+def export_confirmation_message(
     destination: Path,
     data: dict,
     saved: Optional[dict],
-) -> bool:
-    """Display the selected export configuration for confirmation."""
+) -> str:
+    """Build the selected export configuration for confirmation."""
     message = (
         f'Operation: {data["operation"]}\n'
         f'Export Organisation: {data["organisation"]}\n'
@@ -302,13 +235,7 @@ def confirm_export(
                 "different folder organisation. Existing "
                 "exported files will remain in the destination."
             )
-    show_dialog(
-        application_name,
-        message,
-        "Start Export",
-        ["Cancel", "Start Export"],
-    )
-    return True
+    return message
 
 
 # ---------------------------------------------------------------------
@@ -333,9 +260,9 @@ def build_export_arguments(
     arguments.extend(organisation_choices[organisation])
     arguments.extend(version_choices[versions])
     arguments.extend(media_choices[media])
-    if cloud == ENABLED:
+    if cloud == "Enabled":
         arguments.extend(cloud_arguments)
-    if update == ENABLED:
+    if update == "Enabled":
         arguments.extend(update_arguments)
     return arguments
 
@@ -348,14 +275,13 @@ def dependency_paths(bin_directory: str) -> dict:
     """Resolve the current user's managed tool paths."""
     home = Path.home()
     binary = home / bin_directory
-    default_uv = binary / UV_EXECUTABLE
-    default_path = str(default_uv)
+    default_uv = binary / "uv"
     uv_path = os.environ.get(
-        UV_ENVIRONMENT_KEY,
-        default_path,
+        "MACOSTOOLS_UV",
+        str(default_uv),
     )
     uv = Path(uv_path)
-    osxphotos = binary / OSXPHOTOS_PACKAGE
+    osxphotos = binary / "osxphotos"
     return {
         "binary": binary,
         "osxphotos": osxphotos,
@@ -376,16 +302,22 @@ def ensure_osxphotos(
 ) -> int:
     """Install OSXPhotos if its executable is unavailable."""
     log("Checking OSXPhotos installation...")
-    installed = os.access(osxphotos, os.X_OK)
+    installed = osxphotos.is_file() and os.access(osxphotos, os.X_OK)
     if installed:
         return 0
+    if not uv.is_file() or not os.access(uv, os.X_OK):
+        raise RuntimeError("uv executable is unavailable.")
     log("Installing OSXPhotos...")
     environment = os.environ.copy()
-    environment[UV_BIN_KEY] = str(binary)
-    command = [str(uv)]
-    command.extend(INSTALL_ARGUMENTS)
-    command.append(python_version)
-    command.append(OSXPHOTOS_PACKAGE)
+    environment["UV_TOOL_BIN_DIR"] = str(binary)
+    command = [
+        str(uv),
+        "tool",
+        "install",
+        "--python",
+        python_version,
+        "osxphotos",
+    ]
     code = run_command(
         command,
         log,
@@ -399,7 +331,7 @@ def verify_osxphotos(
     log: Callable[[str], None],
 ) -> int:
     """Verify the installed OSXPhotos executable."""
-    available = os.access(osxphotos, os.X_OK)
+    available = osxphotos.is_file() and os.access(osxphotos, os.X_OK)
     if not available:
         raise RuntimeError("OSXPhotos executable is unavailable.")
     command = [
@@ -424,7 +356,7 @@ def export_report(
         raise ValueError("Report prefix cannot be empty.")
     if any(character in report_prefix for character in ("/", "\n", "\r", "\0")):
         raise ValueError("Invalid report prefix.")
-    filename = f"{report_prefix}_{suffix}{REPORT_EXTENSION}"
+    filename = f"{report_prefix}_{suffix}.csv"
     report = logs / filename
     if report.exists() or report.is_symlink():
         raise ValueError("Export report path already exists.")
@@ -453,9 +385,8 @@ def describe_export(
     data: dict,
     destination: Path,
     report: Path,
-    log: Callable[[str], None],
-) -> None:
-    """Log the confirmed export configuration."""
+) -> str:
+    """Build the confirmed export configuration description."""
     message = (
         "APPLE PHOTOS EXPORT\n"
         f'Started: {data["started_at"]}\n'
@@ -469,7 +400,7 @@ def describe_export(
         f'Incremental Export: {data["incremental_export"]}\n'
         f"Export report: {report}"
     )
-    log(message)
+    return message
 
 
 # ---------------------------------------------------------------------
@@ -482,7 +413,6 @@ def run_export(
     report: Path,
     log: Callable[[str], None],
     osxphotos: Path,
-    caffeinate: str,
     export_arguments: list[str],
 ) -> int:
     """Execute the configured export and return its exit status."""
@@ -491,14 +421,17 @@ def run_export(
         "Press Control+C to stop the export."
     )
     environment = os.environ.copy()
-    environment.update(EXPORT_ENVIRONMENT)
-    command = [caffeinate]
-    command.extend(CAFFEINATE_ARGUMENTS)
-    command.extend([
+    environment.update({
+        "PYTHONUNBUFFERED": "1",
+        "NO_COLOR": "1",
+    })
+    command = [
+        "/usr/bin/caffeinate",
+        "-dims",
         str(osxphotos),
-        OSXPHOTOS_COMMAND,
+        "export",
         str(destination),
-    ])
+    ]
     command.extend(arguments)
     command.extend(export_arguments)
     command.append(str(report))
@@ -523,21 +456,21 @@ def export_status(
 ) -> tuple[str, str]:
     """Determine completion status from the progress log and CSV report."""
     summary = ""
-    with progress.open(encoding=REPORT_ENCODING) as stream:
+    with progress.open(encoding="utf-8") as stream:
         for line in stream:
             match = re.search(summary_pattern, line)
             if match:
                 summary = line.strip()
     errors = re.search(error_pattern, summary)
     if errors:
-        return COMPLETED_ERRORS, summary
+        return "COMPLETED WITH ERRORS", summary
     success = re.search(success_pattern, summary)
     report_exists = report.is_file()
     if success and report_exists:
         report_info = report.stat()
         if report_info.st_size > 0:
-            return COMPLETED, summary
-    return CHECK_REPORT, summary
+            return "COMPLETED", summary
+    return "FINISHED - CHECK REPORT", summary
 
 
 # ---------------------------------------------------------------------

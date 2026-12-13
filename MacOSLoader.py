@@ -70,6 +70,8 @@ REQUIRED_CONSTANTS = [
 AVAILABLE_CONSTANTS = {
     "Apple Photos Export utility": ("constants.ApplePhotosExportConstants", None),
     "File and Folder Copy utility": ("constants.FileFolderCopyConstants", None),
+    "Function utility": ("constants.FunctionConstants", None),
+    "Tests utility": ("constants.TestsConstants", None),
 }
 
 
@@ -683,7 +685,17 @@ class StateMachine:
             status = outcome["status"]
             code = outcome["code"]
             print(f"{label}: {status} (exit status {code})")
-            if code != 0 and self.exit_code == 0:
+            interruption_code = code if code in self.interruption_codes else None
+            if interruption_code is None:
+                for entry in group_ctx.get("steps", []):
+                    step_code = entry.get("exit_code")
+                    if step_code in self.interruption_codes:
+                        interruption_code = step_code
+                        break
+            if interruption_code is not None:
+                self.exit_code = 128 - interruption_code if interruption_code < 0 else interruption_code
+                self.post_cleanup_state = State.FINALIZE
+            elif code != 0 and self.exit_code == 0:
                 self.exit_code = code
         self._pending_pipeline_spec = None
         self.runtime_ctx = {}
@@ -724,14 +736,14 @@ class StateMachine:
                     self.finalize_msg = "Unknown state encountered."
                     self.exit_code = 1
                     self.state = State.FINALIZE
-        except KeyboardInterrupt:
+        except KeyboardInterrupt as error:
             self.finalize_msg = "Interrupted by user."
-            self.exit_code = 130
+            self.exit_code = getattr(error, "exit_code", 130)
             self.post_cleanup_state = State.FINALIZE
             for group_ctx in self.runtime_ctx.get("groups", {}).values():
                 group_ctx["outcome"] = {
                     "status": "INTERRUPTED",
-                    "code": 130,
+                    "code": self.exit_code,
                 }
         except Exception as error:
             self.finalize_msg = f"ERROR: {error}"
@@ -747,7 +759,10 @@ class StateMachine:
             if self._pending_pipeline_spec is not None and not self.action_preview:
                 try:
                     self.cleanup()
-                except (Exception, KeyboardInterrupt) as error:
+                except KeyboardInterrupt as error:
+                    print(f"Cleanup interrupted: {error}")
+                    self.exit_code = getattr(error, "exit_code", 130)
+                except Exception as error:
                     print(f"Cleanup failed: {error}")
                     if self.exit_code == 0:
                         self.exit_code = 1
@@ -819,8 +834,10 @@ def main() -> int:
         if not constants_module:
             try:
                 constants_module = pick_constants_interactively(AVAILABLE_CONSTANTS)
-            except (EOFError, KeyboardInterrupt):
+            except EOFError:
                 return 0
+            except KeyboardInterrupt as error:
+                return getattr(error, "exit_code", 130)
             except SystemExit as error:
                 if str(error) == "Exited by user.":
                     return 0
@@ -849,7 +866,7 @@ def main() -> int:
         result = machine.main()
         if args.constants or args.action or args.plan or args.plan_only:
             return result
-        if result == 130:
+        if result in INTERRUPTION_CODES:
             return result
 
 

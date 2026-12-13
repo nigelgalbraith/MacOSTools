@@ -18,24 +18,10 @@ from pathlib import Path
 # CONSTANTS
 # ---------------------------------------------------------------------
 
-FILESYSTEM_ROOT       = Path("/")
-UNICODE_NORMALISATION = "NFD"
-
 INVALID_PATH_CHARACTERS = (
     "\n",
     "\r",
     "\0",
-)
-
-INVALID_DIRECTORY_NAMES = (
-    "",
-    ".",
-    "..",
-)
-
-SUPPORTED_FILE_TYPES = (
-    stat.S_IFREG,
-    stat.S_IFDIR,
 )
 
 
@@ -46,10 +32,7 @@ SUPPORTED_FILE_TYPES = (
 def normalise_name(name: str) -> str:
     """Normalise a filename for conservative collision detection."""
     folded = name.casefold()
-    normalised = unicodedata.normalize(
-        UNICODE_NORMALISATION,
-        folded,
-    )
+    normalised = unicodedata.normalize("NFD", folded)
     return normalised
 
 
@@ -82,9 +65,10 @@ def paths_overlap(first: Path, second: Path) -> bool:
 def validate_destination(
     value: str | Path,
     log_name: str,
-) -> tuple[Path, Path]:
+) -> dict[str, Path]:
     """Validate a writable destination and prepare its log folder."""
-    if log_name in INVALID_DIRECTORY_NAMES:
+    invalid_directory_names = ("", ".", "..")
+    if log_name in invalid_directory_names:
         raise ValueError("Invalid log directory name.")
     if "/" in log_name:
         raise ValueError("Log directory must be a single directory name.")
@@ -92,7 +76,7 @@ def validate_destination(
         if character in log_name:
             raise ValueError("Invalid log directory name.")
     destination = resolve_path(value)
-    if destination == FILESYSTEM_ROOT:
+    if destination == Path("/"):
         raise ValueError("The filesystem root cannot be a destination.")
     if not destination.is_dir():
         raise ValueError("Destination must be a directory.")
@@ -106,18 +90,6 @@ def validate_destination(
         raise ValueError("Log path is not a directory.")
     if not os.access(logs, os.W_OK | os.X_OK):
         raise ValueError("Log directory is not writable.")
-    return destination, logs
-
-
-def destination_details(
-    value: str | Path,
-    log_name: str,
-) -> dict[str, Path]:
-    """Return named destination and log paths for pipeline consumers."""
-    destination, logs = validate_destination(
-        value,
-        log_name,
-    )
     return {
         "destination": destination,
         "logs": logs,
@@ -139,7 +111,7 @@ def validate_source(
     if path.is_symlink():
         raise ValueError("Symbolic link source.")
     source = resolve_path(path)
-    if source == FILESYSTEM_ROOT:
+    if source == Path("/"):
         raise ValueError("The filesystem root cannot be a source.")
     if not os.access(source, os.R_OK):
         raise ValueError("Source is not readable.")
@@ -174,6 +146,35 @@ def validate_source(
     return source
 
 
+def validate_saved_sources(
+    sources: list[Path],
+    destination: Path,
+    log_name: str,
+) -> dict:
+    """Validate saved source paths without terminating the pipeline."""
+    checked = []
+    try:
+        for source in sources:
+            valid = validate_source(
+                source,
+                destination,
+                checked,
+                log_name,
+            )
+            checked.append(valid)
+    except (OSError, ValueError, RuntimeError) as error:
+        return {
+            "sources": [],
+            "valid": False,
+            "error": str(error),
+        }
+    return {
+        "sources": checked,
+        "valid": bool(checked),
+        "error": "",
+    }
+
+
 # ---------------------------------------------------------------------
 # COPY TREE VALIDATION
 # ---------------------------------------------------------------------
@@ -183,12 +184,16 @@ def validate_copy_tree(
     target: Path,
 ) -> None:
     """Reject unsafe source and target entries before copying."""
+    supported_file_types = (
+        stat.S_IFREG,
+        stat.S_IFDIR,
+    )
     pending = [(source, target)]
     while pending:
         current, output = pending.pop()
         info = current.lstat()
         kind = stat.S_IFMT(info.st_mode)
-        if kind not in SUPPORTED_FILE_TYPES:
+        if kind not in supported_file_types:
             raise ValueError(f"Unsupported source: {current}")
         try:
             existing = output.lstat()
@@ -215,6 +220,28 @@ def validate_copy_tree(
                 names.add(name)
                 child_target = output / child.name
                 pending.append((child, child_target))
+
+
+def check_sources(
+    sources: list[Path],
+    destination: Path,
+    log_folder_name: str,
+) -> list[Path]:
+    """Validate source trees and destination conflicts."""
+    if not sources:
+        raise ValueError("No sources selected.")
+    checked = []
+    for source in sources:
+        valid = validate_source(
+            source,
+            destination,
+            checked,
+            log_folder_name,
+        )
+        target = destination / valid.name
+        validate_copy_tree(valid, target)
+        checked.append(valid)
+    return checked
 
 
 # ---------------------------------------------------------------------

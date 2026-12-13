@@ -14,10 +14,6 @@ import subprocess
 # CONSTANTS
 # ---------------------------------------------------------------------
 
-OSASCRIPT          = "/usr/bin/osascript"
-CANCELLATION_CODE  = "(-128)"
-PROCESS_ENCODING   = "utf-8"
-
 SELECTION_MODES = (
     "single",
     "multiple",
@@ -45,21 +41,41 @@ class Cancelled(Exception):
 
 def run_dialog(script: str, arguments: list[str]) -> str:
     """Execute an AppleScript dialog and translate cancellation."""
-    command = [OSASCRIPT, "-", *arguments]
+    command = ["/usr/bin/osascript", "-", *arguments]
     result = subprocess.run(
         command,
         input=script,
         text=True,
-        encoding=PROCESS_ENCODING,
+        encoding="utf-8",
         capture_output=True,
     )
     if result.returncode != 0:
-        if CANCELLATION_CODE in result.stderr:
+        if "(-128)" in result.stderr:
             raise Cancelled()
         message = result.stderr.strip()
         raise RuntimeError(message)
     output = result.stdout.rstrip("\n")
     return output
+
+
+# ---------------------------------------------------------------------
+# OPTION VALIDATION
+# ---------------------------------------------------------------------
+
+def validate_option_labels(options: dict[str, str]) -> dict[str, str]:
+    """Validate configured options and map labels to identifiers."""
+    labels = {}
+    for key, label in options.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("Invalid option identifier.")
+        if not isinstance(label, str) or not label.strip():
+            raise ValueError("Invalid option label.")
+        if label.splitlines() != [label] or "\0" in label:
+            raise ValueError("Option label contains unsupported characters.")
+        if label in labels:
+            raise ValueError(f"Duplicate option label: {label}")
+        labels[label] = key
+    return labels
 
 
 # ---------------------------------------------------------------------
@@ -87,9 +103,9 @@ def select_options(
     prompt: str,
     mode: str,
     default_count: int,
-    options: list[str],
+    options: list[str] | dict[str, str],
 ) -> str | list[str]:
-    """Prompt for single or multiple options."""
+    """Prompt for options and return labels or configured identifiers."""
     if mode not in SELECTION_MODES:
         raise ValueError(f"Invalid selection mode: {mode}")
     if not options:
@@ -98,6 +114,12 @@ def select_options(
         raise ValueError("Invalid default selection count.")
     if mode == "single" and default_count > 1:
         raise ValueError("Single selection permits only one default option.")
+    labels = None
+    if isinstance(options, dict):
+        labels = validate_option_labels(options)
+        option_list = list(labels)
+    else:
+        option_list = options
     script = """
 on run argv
     set dialogTitle to item 1 of argv
@@ -136,12 +158,16 @@ end run
         prompt,
         mode,
         str(default_count),
-        *options,
+        *option_list,
     ]
     result = run_dialog(script, arguments)
     if mode == "multiple":
         selections = result.splitlines()
+        if labels is not None:
+            selections = [labels[selection] for selection in selections]
         return selections
+    if labels is not None:
+        return labels[result]
     return result
 
 
@@ -153,25 +179,36 @@ def show_dialog(
     title: str,
     message: str,
     default: str,
-    buttons: list[str],
+    buttons: list[str] | dict[str, str],
 ) -> str:
-    """Display a native confirmation dialog."""
+    """Display a confirmation dialog and return the selected option."""
     if not 1 <= len(buttons) <= 3:
         raise ValueError("A dialog requires between one and three buttons.")
     if default not in buttons:
         raise ValueError("Default button is not in the button list.")
+    labels = None
+    if isinstance(buttons, dict):
+        labels = validate_option_labels(buttons)
+        button_list = list(labels)
+        default_button = buttons[default]
+        cancel_button = buttons.get("cancel", "")
+    else:
+        button_list = buttons
+        default_button = default
+        cancel_button = "Cancel" if "Cancel" in buttons else ""
     script = """
 on run argv
     set dialogTitle to item 1 of argv
     set dialogMessage to item 2 of argv
     set defaultButton to item 3 of argv
-    set buttonList to items 4 thru -1 of argv
-    if buttonList contains "Cancel" then
+    set cancelButton to item 4 of argv
+    set buttonList to items 5 thru -1 of argv
+    if cancelButton is not "" then
         set resultDialog to display dialog dialogMessage ¬
             with title dialogTitle ¬
             buttons buttonList ¬
             default button defaultButton ¬
-            cancel button "Cancel"
+            cancel button cancelButton
     else
         set resultDialog to display dialog dialogMessage ¬
             with title dialogTitle ¬
@@ -184,10 +221,13 @@ end run
     arguments = [
         title,
         message,
-        default,
-        *buttons,
+        default_button,
+        cancel_button,
+        *button_list,
     ]
     result = run_dialog(script, arguments)
+    if labels is not None:
+        return labels[result]
     return result
 
 

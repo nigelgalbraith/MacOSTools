@@ -1,0 +1,355 @@
+
+#!/usr/bin/env python3
+"""
+FunctionConstants.py
+
+Configuration validation, actions and pipelines for
+function inspection and usage analysis.
+"""
+
+from __future__ import annotations
+
+from operator import not_
+from typing import Any, Dict
+
+from modules.display_utils import (
+    display_config_doc,
+    select_from_list,
+)
+
+from modules.function_utils import (
+    normalise_module_selection,
+    load_module_function_docs,
+    load_module_functions,
+    print_functions_summary,
+    print_usage_summary,
+    scan_function_usage,
+)
+
+from modules.state_machine_utils import repeat_pipeline_steps
+
+
+# ---------------------------------------------------------------------
+# CONFIG PATHS
+# ---------------------------------------------------------------------
+
+CONFIG_PATH = "config/FunctionsConfig.json"
+TOOL_TYPE = "Functions"
+CONFIG_DOC = "doc/FunctionDoc.json"
+
+
+# ---------------------------------------------------------------------
+# JSON KEYS
+# ---------------------------------------------------------------------
+
+KEY_MODULES = "Modules"
+KEY_MODULE_FOLDER = "ModuleFolder"
+KEY_CHECK_FOLDERS = "CheckFolders"
+KEY_CHECK_FILES = "CheckFiles"
+
+
+# ---------------------------------------------------------------------
+# VALIDATION CONFIG
+# ---------------------------------------------------------------------
+
+VALIDATION_CONFIG: Dict[str, Any] = {
+    "required_job_fields": {
+        KEY_MODULES: list,
+        KEY_MODULE_FOLDER: str,
+        KEY_CHECK_FOLDERS: list,
+        KEY_CHECK_FILES: list,
+    },
+}
+
+
+# ---------------------------------------------------------------------
+# SECONDARY VALIDATION
+# ---------------------------------------------------------------------
+
+SECONDARY_VALIDATION: Dict[str, Any] = {}
+
+
+# ---------------------------------------------------------------------
+# USER REQUIREMENTS
+# ---------------------------------------------------------------------
+
+REQUIRED_USER = "standard"
+
+
+# ---------------------------------------------------------------------
+# DEPENDENCIES
+# ---------------------------------------------------------------------
+
+DEPENDENCIES = []
+
+
+# ---------------------------------------------------------------------
+# PLAN CONFIG
+# ---------------------------------------------------------------------
+
+PLAN_COLUMN_ORDER = [
+    KEY_MODULES,
+    KEY_MODULE_FOLDER,
+    KEY_CHECK_FOLDERS,
+    KEY_CHECK_FILES,
+]
+
+OPTIONAL_PLAN_COLUMNS = {}
+
+
+# ---------------------------------------------------------------------
+# ACTIONS
+# ---------------------------------------------------------------------
+
+ACTIONS: Dict[str, Dict[str, Any]] = {
+    "_meta": {
+        "title": "Select a Function operation",
+    },
+
+    "Analyze functions": {
+        "verb": "analyze",
+        "prompt": "Run static function-usage scan now? [y/n]: ",
+        "execute_state": "ANALYZE_FUNCTIONS",
+        "post_state": "MENU_SELECTION",
+        "skip_group_select": True,
+        "skip_prepare_plan": True,
+        "skip_confirm": False,
+        "preview_safe": True,
+    },
+
+    "Show functions": {
+        "verb": "show",
+        "prompt": "Show module functions and docstrings now? [y/n]: ",
+        "execute_state": "SHOW_FUNCTIONS",
+        "post_state": "MENU_SELECTION",
+        "skip_group_select": True,
+        "skip_prepare_plan": True,
+        "skip_confirm": False,
+        "preview_safe": True,
+    },
+
+    "Show config help": {
+        "verb": "help",
+        "prompt": "Show config help now? [y/n]: ",
+        "execute_state": "SHOW_CONFIG_DOC",
+        "post_state": "MENU_SELECTION",
+        "skip_group_select": True,
+        "skip_prepare_plan": True,
+        "skip_confirm": True,
+        "preview_safe": True,
+    },
+
+    "Cancel": {
+        "verb": "cancel",
+        "prompt": "",
+        "execute_state": "FINALIZE",
+        "post_state": "FINALIZE",
+        "skip_prepare_plan": True,
+    },
+}
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - MODULE SELECTION
+# ---------------------------------------------------------------------
+
+MODULE_SELECTION_PRE = [
+    {
+        "phase": "pre",
+        "fn": select_from_list,
+        "args": [
+            "Select a Python module",
+            KEY_MODULES,
+            True,
+        ],
+        "result": "selection",
+    },
+    {
+        "phase": "pre",
+        "fn": normalise_module_selection,
+        "args": [
+            "ctx.selection",
+        ],
+        "result": "selected_modules",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - SELECT NEXT MODULE
+# ---------------------------------------------------------------------
+
+NEXT_MODULE_PRE = [
+    {
+        "phase": "pre",
+        "fn": list.pop,
+        "args": [
+            "ctx.selected_modules",
+            0,
+        ],
+        "result": "selected_module",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - MODULE COMPLETION
+# ---------------------------------------------------------------------
+
+MODULE_COMPLETION_PRE = [
+    {
+        "phase": "pre",
+        "fn": not_,
+        "args": [
+            "ctx.selected_modules",
+        ],
+        "result": "modules_complete",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - ANALYZE MODULE
+# ---------------------------------------------------------------------
+
+ANALYZE_MODULE_PRE = [
+    *NEXT_MODULE_PRE,
+    {
+        "phase": "pre",
+        "fn": load_module_functions,
+        "args": [
+            KEY_MODULE_FOLDER,
+            "ctx.selected_module",
+        ],
+        "result": "module_functions",
+    },
+    {
+        "phase": "pre",
+        "fn": scan_function_usage,
+        "args": [
+            "ctx.module_functions",
+            KEY_CHECK_FOLDERS,
+            KEY_CHECK_FILES,
+            KEY_MODULE_FOLDER,
+        ],
+        "result": "scan_result",
+    },
+    {
+        "phase": "pre",
+        "fn": print_usage_summary,
+        "args": [
+            "ctx.selected_module",
+            "ctx.scan_result",
+        ],
+        "result": "print_usage_summary_result",
+    },
+    *MODULE_COMPLETION_PRE,
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINE - SHOW MODULE FUNCTIONS
+# ---------------------------------------------------------------------
+
+SHOW_MODULE_PRE = [
+    *NEXT_MODULE_PRE,
+    {
+        "phase": "pre",
+        "fn": load_module_function_docs,
+        "args": [
+            KEY_MODULE_FOLDER,
+            "ctx.selected_module",
+        ],
+        "result": "fn_docs",
+    },
+    {
+        "phase": "pre",
+        "fn": print_functions_summary,
+        "args": [
+            "ctx.selected_module",
+            "ctx.fn_docs",
+        ],
+        "result": "print_functions_summary_result",
+    },
+    *MODULE_COMPLETION_PRE,
+]
+
+
+# ---------------------------------------------------------------------
+# EXEC PHASE STEPS
+# ---------------------------------------------------------------------
+
+ANALYZE_FUNCTIONS_EXEC = [
+    {
+        "phase": "exec",
+        "fn": repeat_pipeline_steps,
+        "args": [
+            "job",
+            "meta",
+            "ctx",
+            ANALYZE_MODULE_PRE,
+            ["ctx.modules_complete"],
+            "ANALYZE_MODULE",
+        ],
+        "when": "ctx.selected_modules",
+        "result": "analysis_complete",
+    },
+]
+
+SHOW_FUNCTIONS_EXEC = [
+    {
+        "phase": "exec",
+        "fn": repeat_pipeline_steps,
+        "args": [
+            "job",
+            "meta",
+            "ctx",
+            SHOW_MODULE_PRE,
+            ["ctx.modules_complete"],
+            "SHOW_MODULE",
+        ],
+        "when": "ctx.selected_modules",
+        "result": "functions_complete",
+    },
+]
+
+SHOW_CONFIG_DOC_EXEC = [
+    {
+        "phase": "exec",
+        "fn": display_config_doc,
+        "args": [
+            CONFIG_DOC,
+        ],
+        "result": "display_config_doc_result",
+    },
+]
+
+
+# ---------------------------------------------------------------------
+# PIPELINES
+# ---------------------------------------------------------------------
+
+PIPELINE_STATES: Dict[str, Dict[str, Any]] = {
+    "ANALYZE_FUNCTIONS": {
+        "pipeline": [
+            *MODULE_SELECTION_PRE,
+            *ANALYZE_FUNCTIONS_EXEC,
+        ],
+        "label": "ANALYZE_COMPLETE",
+    },
+
+    "SHOW_FUNCTIONS": {
+        "pipeline": [
+            *MODULE_SELECTION_PRE,
+            *SHOW_FUNCTIONS_EXEC,
+        ],
+        "label": "SHOW_FUNCTIONS_COMPLETE",
+    },
+
+    "SHOW_CONFIG_DOC": {
+        "pipeline": [
+            *SHOW_CONFIG_DOC_EXEC,
+        ],
+        "label": "DONE",
+    },
+}

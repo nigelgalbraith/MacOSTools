@@ -1,0 +1,11 @@
+
+{
+    "default": {
+        "ConstantsModules": [
+            "ApplePhotosExportConstants",
+            "FileFolderCopyConstants",
+            "FunctionConstants",
+            "TestsConstants"
+        ]
+    }
+}

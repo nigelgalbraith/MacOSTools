@@ -1,0 +1,24 @@
+
+{
+    "FIXED_FIELDS": [
+        "<GROUP>.ConstantsModules"
+    ],
+    "EDITABLE_FIELDS": [
+        "<GROUP>",
+        "<GROUP>.ConstantsModules"
+    ],
+    "EXAMPLE": {
+        "default": {
+            "ConstantsModules": [
+                "ApplePhotosExportConstants",
+                "FileFolderCopyConstants",
+                "FunctionConstants",
+                "TestsConstants"
+            ]
+        }
+    },
+    "DESCRIPTION": {
+        "<GROUP>": "Named pipeline testing configuration.",
+        "<GROUP>.ConstantsModules": "Required. List of constants module names to import and check for valid pipeline structures, phases, functions, arguments, results and condition dependencies."
+    }
+}

@@ -18,6 +18,14 @@
         "<GROUP>.version_options",
         "<GROUP>.media_options",
         "<GROUP>.settings_options",
+        "<GROUP>.dialogs",
+        "<GROUP>.dialogs.export_operation",
+        "<GROUP>.dialogs.invalid_session",
+        "<GROUP>.dialogs.organisation_selection",
+        "<GROUP>.dialogs.version_selection",
+        "<GROUP>.dialogs.media_selection",
+        "<GROUP>.dialogs.settings_selection",
+        "<GROUP>.dialogs.export_confirmation",
         "<GROUP>.audit_pattern",
         "<GROUP>.summary_pattern",
         "<GROUP>.error_pattern",
@@ -42,6 +50,7 @@
         "<GROUP>.version_options",
         "<GROUP>.media_options",
         "<GROUP>.settings_options",
+        "<GROUP>.dialogs",
         "<GROUP>.audit_pattern",
         "<GROUP>.summary_pattern",
         "<GROUP>.error_pattern",
@@ -126,6 +135,50 @@
                 "Download Missing iCloud Originals",
                 "Incremental Export"
             ],
+            "dialogs": {
+                "export_operation": {
+                    "options": {
+                        "cancel": "Cancel",
+                        "new": "New Export",
+                        "resume": "Resume Export"
+                    },
+                    "default": "resume"
+                },
+                "invalid_session": {
+                    "message": "The previous export session could not be read or contains invalid settings.\n\nStart a new export configuration?",
+                    "options": {
+                        "cancel": "Cancel",
+                        "new": "New Export"
+                    },
+                    "default": "new"
+                },
+                "organisation_selection": {
+                    "prompt": "Select export organisation:",
+                    "mode": "single",
+                    "default_count": 1
+                },
+                "version_selection": {
+                    "prompt": "Select photograph and video versions:",
+                    "mode": "single",
+                    "default_count": 1
+                },
+                "media_selection": {
+                    "prompt": "Select media type:",
+                    "mode": "single",
+                    "default_count": 1
+                },
+                "settings_selection": {
+                    "prompt": "Select additional export settings. Hold Command to select multiple options:",
+                    "mode": "multiple"
+                },
+                "export_confirmation": {
+                    "options": {
+                        "cancel": "Cancel",
+                        "start": "Start Export"
+                    },
+                    "default": "start"
+                }
+            },
             "audit_pattern": "exported|exporting|copied|updated|skipped|missing|error|failed|warning|processed:|elapsed time:|^started:|^operation:|^previous run:|^destination:|^organisation:|^versions:|^media type:|^icloud downloads:|^incremental export:|^checking|^installing|^starting|^apple photos export|^====",
             "summary_pattern": "Processed:.*missing:.*error:",
             "error_pattern": "missing: [1-9][0-9]*|error: [1-9][0-9]*",
@@ -146,11 +199,55 @@
         "<GROUP>.incremental_export": "Required. Boolean controlling whether incremental export is selected by default. True enables the default selection. False disables it. Resuming an existing export always enables incremental export.",
         "<GROUP>.cloud_arguments": "Required. List of OSXPhotos command arguments applied when downloading missing iCloud originals is enabled.",
         "<GROUP>.update_arguments": "Required. List of OSXPhotos command arguments applied when incremental export is enabled.",
-        "<GROUP>.export_arguments": "Required. List of common OSXPhotos export arguments. The report argument must remain last because the generated CSV report path is appended automatically.",
-        "<GROUP>.organisation_options": "Required. Dictionary mapping displayed folder organisation options to lists of OSXPhotos command arguments. The first option is selected by default. Empty argument lists are permitted.",
-        "<GROUP>.version_options": "Required. Dictionary mapping photograph and video version options to lists of OSXPhotos command arguments. The first option is selected by default. Empty argument lists are permitted.",
-        "<GROUP>.media_options": "Required. Dictionary mapping media selection options to lists of OSXPhotos command arguments. The first option is selected by default. Empty argument lists are permitted.",
+        "<GROUP>.export_arguments": "Required. List of common OSXPhotos export arguments. The --report argument must remain last because the generated CSV report path is appended automatically.",
+        "<GROUP>.organisation_options": "Required. Dictionary mapping displayed folder organisation options to lists of OSXPhotos command arguments. The first option is selected by default with the supplied dialog configuration. Empty argument lists are permitted.",
+        "<GROUP>.organisation_options.By Album": "Export photographs and videos assigned to albums using album names as destination directories.",
+        "<GROUP>.organisation_options.Preserve Folder and Album Hierarchy": "Export album contents while preserving the Photos folder and album hierarchy.",
+        "<GROUP>.organisation_options.By Year": "Organise exported files by creation year.",
+        "<GROUP>.organisation_options.By Year and Month": "Organise exported files by creation year and month.",
+        "<GROUP>.organisation_options.By Year, Month and Day": "Organise exported files by creation year, month and day.",
+        "<GROUP>.organisation_options.All Photos - Single Folder": "Export without an additional directory organisation template.",
+        "<GROUP>.organisation_options.Unassigned Photos Only": "Export photographs and videos that are not assigned to an album.",
+        "<GROUP>.version_options": "Required. Dictionary mapping photograph and video version options to lists of OSXPhotos command arguments. The first option is selected by default with the supplied dialog configuration. Empty argument lists are permitted.",
+        "<GROUP>.version_options.Originals Only": "Export original versions without additional edited versions.",
+        "<GROUP>.version_options.Edited Versions Where Available": "Export edited versions where available, otherwise export original versions.",
+        "<GROUP>.version_options.Originals and Edited Versions": "Export both original and available edited versions.",
+        "<GROUP>.media_options": "Required. Dictionary mapping media selection options to lists of OSXPhotos command arguments. The first option is selected by default with the supplied dialog configuration. Empty argument lists are permitted.",
+        "<GROUP>.media_options.Photos and Videos": "Export photographs and videos.",
+        "<GROUP>.media_options.Photos Only": "Export photographs without standalone videos or accompanying Live Photo video files.",
+        "<GROUP>.media_options.Videos Only": "Export movie assets.",
         "<GROUP>.settings_options": "Required. List containing exactly two distinct option labels. The first controls downloading missing iCloud originals and the second controls incremental export. Their order must be preserved.",
+        "<GROUP>.dialogs": "Required. Dictionary containing native macOS dialog definitions. Display labels and prompts may be customised, but operation identifiers must remain compatible with the pipeline.",
+        "<GROUP>.dialogs.export_operation": "Required. Dialog displayed when a valid previous export session is available.",
+        "<GROUP>.dialogs.export_operation.options": "Dictionary mapping operation identifiers to displayed button labels. Retain the cancel, new and resume identifiers.",
+        "<GROUP>.dialogs.export_operation.options.cancel": "Cancel the current export operation.",
+        "<GROUP>.dialogs.export_operation.options.new": "Configure a new export operation.",
+        "<GROUP>.dialogs.export_operation.options.resume": "Reuse the previous export settings and enable incremental export.",
+        "<GROUP>.dialogs.export_operation.default": "Default button identifier. Must identify an existing option.",
+        "<GROUP>.dialogs.invalid_session": "Required. Dialog displayed when a previous export session cannot be read or contains invalid settings.",
+        "<GROUP>.dialogs.invalid_session.message": "Message explaining why the previous export session cannot be resumed.",
+        "<GROUP>.dialogs.invalid_session.options": "Dictionary mapping operation identifiers to displayed button labels. Retain the cancel and new identifiers.",
+        "<GROUP>.dialogs.invalid_session.default": "Default button identifier for the invalid-session dialog.",
+        "<GROUP>.dialogs.organisation_selection": "Required. Configuration for selecting the export organisation from organisation_options.",
+        "<GROUP>.dialogs.organisation_selection.prompt": "Prompt displayed when selecting the export organisation.",
+        "<GROUP>.dialogs.organisation_selection.mode": "Selection mode. Must remain single because one organisation applies to each export.",
+        "<GROUP>.dialogs.organisation_selection.default_count": "Number of initially selected organisation options. Must be zero or one.",
+        "<GROUP>.dialogs.version_selection": "Required. Configuration for selecting export versions from version_options.",
+        "<GROUP>.dialogs.version_selection.prompt": "Prompt displayed when selecting photograph and video versions.",
+        "<GROUP>.dialogs.version_selection.mode": "Selection mode. Must remain single because one version configuration applies to each export.",
+        "<GROUP>.dialogs.version_selection.default_count": "Number of initially selected version options. Must be zero or one.",
+        "<GROUP>.dialogs.media_selection": "Required. Configuration for selecting the media type from media_options.",
+        "<GROUP>.dialogs.media_selection.prompt": "Prompt displayed when selecting the media type.",
+        "<GROUP>.dialogs.media_selection.mode": "Selection mode. Must remain single because one media configuration applies to each export.",
+        "<GROUP>.dialogs.media_selection.default_count": "Number of initially selected media options. Must be zero or one.",
+        "<GROUP>.dialogs.settings_selection": "Required. Configuration for selecting additional export settings from settings_options.",
+        "<GROUP>.dialogs.settings_selection.prompt": "Prompt displayed when selecting additional export settings.",
+        "<GROUP>.dialogs.settings_selection.mode": "Selection mode. Must remain multiple to permit independent selection of iCloud downloading and incremental export. Initial selections are calculated from download_missing and incremental_export.",
+        "<GROUP>.dialogs.export_confirmation": "Required. Final confirmation dialog displayed before export execution.",
+        "<GROUP>.dialogs.export_confirmation.options": "Dictionary mapping confirmation identifiers to displayed button labels. Retain the cancel and start identifiers.",
+        "<GROUP>.dialogs.export_confirmation.options.cancel": "Cancel the export operation before execution.",
+        "<GROUP>.dialogs.export_confirmation.options.start": "Confirm the selected settings and proceed with the export.",
+        "<GROUP>.dialogs.export_confirmation.default": "Default button identifier for the export confirmation dialog.",
         "<GROUP>.audit_pattern": "Required. Regular expression identifying messages included in the filtered audit log. Matching is case-insensitive. The complete output is retained in the progress log.",
         "<GROUP>.summary_pattern": "Required. Regular expression identifying the OSXPhotos export summary in the progress log. Matching is case-sensitive. The last matching line is used.",
         "<GROUP>.error_pattern": "Required. Regular expression identifying nonzero missing-file or error counts in the export summary.",

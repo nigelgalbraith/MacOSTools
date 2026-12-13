@@ -1,0 +1,28 @@
+
+{
+    "default": {
+        "Modules": [
+            "copy_utils.py",
+            "dialog_utils.py",
+            "display_utils.py",
+            "function_utils.py",
+            "json_utils.py",
+            "logging_utils.py",
+            "package_utils.py",
+            "path_utils.py",
+            "photos_utils.py",
+            "process_utils.py",
+            "session_utils.py",
+            "state_machine_utils.py",
+            "system_utils.py",
+            "test_utils.py"
+        ],
+        "ModuleFolder": "modules",
+        "CheckFolders": [
+            "constants"
+        ],
+        "CheckFiles": [
+            "MacOSLoader.py"
+        ]
+    }
+}
