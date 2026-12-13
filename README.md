@@ -1,12 +1,22 @@
 
 # MacOSTools
 
-A collection of macOS IT utilities. One Bash launcher manages a
-user-local Python 3.13 runtime using uv. The applications and shared
-modules are written in Python.
+A collection of macOS IT utilities and development tools written in
+Python, using a shared constants-driven state machine.
 
-The utilities use a generic constants-driven state machine to execute
-application pipelines.
+One Bash launcher manages a user-local Python 3.13 runtime using uv.
+
+## Utilities
+
+| Utility | Purpose |
+|---|---|
+| Apple Photos Export | Export photographs and videos using OSXPhotos |
+| File and Folder Copy | Copy files and folders from multiple locations using rsync |
+| Function | Inspect Python functions, documentation and function usage |
+| Tests | Validate application pipeline structures |
+
+The Function and Tests utilities also operate on Linux, allowing
+development and structural verification without requiring a Mac.
 
 
 ## Structure
@@ -17,14 +27,20 @@ MacOSTools/
 ├── MacOSLoader.py
 ├── config/
 │   ├── ApplePhotosExportConfig.json
-│   └── FileFolderCopyConfig.json
+│   ├── FileFolderCopyConfig.json
+│   ├── FunctionsConfig.json
+│   └── TestsConfig.json
 ├── constants/
 │   ├── __init__.py
 │   ├── ApplePhotosExportConstants.py
-│   └── FileFolderCopyConstants.py
+│   ├── FileFolderCopyConstants.py
+│   ├── FunctionConstants.py
+│   └── TestsConstants.py
 ├── doc/
 │   ├── ApplePhotosExportDoc.json
-│   └── FileFolderCopyDoc.json
+│   ├── FileFolderCopyDoc.json
+│   ├── FunctionDoc.json
+│   └── TestsDoc.json
 ├── modules/
 │   ├── __init__.py
 │   ├── system_utils.py
@@ -38,7 +54,9 @@ MacOSTools/
 │   ├── logging_utils.py
 │   ├── process_utils.py
 │   ├── photos_utils.py
-│   └── copy_utils.py
+│   ├── copy_utils.py
+│   ├── function_utils.py
+│   └── test_utils.py
 ├── tests/
 ├── LICENSE
 └── README.md
@@ -46,6 +64,8 @@ MacOSTools/
 
 
 ## Requirements
+
+### macOS
 
 - A compatible macOS release.
 - Terminal and Bash.
@@ -60,12 +80,31 @@ when required.
 Homebrew is supported for utilities requiring additional packages.
 It is not required by the current utilities.
 
-Both utilities require standard-user execution. Administrator
-accounts may run the utilities without elevated privileges.
+Run the utilities as a standard user. Administrator accounts may
+run the utilities without elevated privileges.
 
-Do not run the utilities using sudo or as root.
+Do not run MacOSTools using sudo or as root.
 
 Compatibility with every macOS release is not guaranteed.
+
+
+### Linux
+
+- Bash.
+- Python 3.10 or newer.
+
+Linux supports:
+
+- Interactive utility selection.
+- Configuration loading and validation.
+- Configuration help.
+- Pipeline previews.
+- Function inspection.
+- Function usage analysis.
+- Pipeline structural testing.
+
+Native Apple Photos exports and macOS copy operations are not
+executed on Linux.
 
 
 ## Usage
@@ -84,7 +123,9 @@ The launcher sets the working directory to the project directory.
 ```text
 1) Apple Photos Export utility
 2) File and Folder Copy utility
-3) Exit
+3) Function utility
+4) Tests utility
+5) Exit
 ```
 
 Each utility provides its own action menu.
@@ -103,6 +144,25 @@ Each utility provides its own action menu.
 
 ```text
 1) Copy Files and Folders
+2) Show config help
+3) Cancel
+```
+
+
+### Function utility menu
+
+```text
+1) Analyze functions
+2) Show functions
+3) Show config help
+4) Cancel
+```
+
+
+### Tests utility menu
+
+```text
+1) Run tests
 2) Show config help
 3) Cancel
 ```
@@ -126,6 +186,9 @@ using the `MACOSTOOLS_UV` environment variable.
 
 A separately installed Python runtime is not required for
 normal macOS execution.
+
+Linux execution and explicit preview modes use the locally
+installed Python runtime.
 
 
 ### Application dependencies
@@ -151,6 +214,9 @@ DEPENDENCIES = [
     "/usr/bin/osascript",
 ]
 ```
+
+The Function and Tests utilities have no additional package
+dependencies.
 
 The loader uses its existing dependency-checking and installation
 states for all declared dependencies.
@@ -195,11 +261,13 @@ Application settings are stored in JSON configuration files.
 |---|---|
 | Apple Photos Export | config/ApplePhotosExportConfig.json |
 | File and Folder Copy | config/FileFolderCopyConfig.json |
+| Function | config/FunctionsConfig.json |
+| Tests | config/TestsConfig.json |
 
 Each configuration contains one or more named groups.
 
-The current Apple Photos Export and File and Folder Copy actions
-automatically use the first configured group.
+The current utility actions automatically use the first
+configured group.
 
 The generic loader also supports group selection for future
 utilities that require it.
@@ -219,6 +287,9 @@ Configurable values include:
 - Dialog selection modes and default selections.
 - Command arguments.
 - Logging patterns.
+- Python modules to inspect.
+- Files and directories to scan.
+- Constants modules to test.
 
 Application configuration values are separate from fixed
 implementation constants.
@@ -226,8 +297,8 @@ implementation constants.
 
 ### Dialog configuration
 
-Both utilities define configurable application dialogs under
-the `dialogs` configuration section.
+Apple Photos Export and File and Folder Copy define configurable
+application dialogs under the `dialogs` configuration section.
 
 Dialog definitions contain the prompts, options, default
 selections and selection modes required by the pipeline.
@@ -268,6 +339,8 @@ Each configuration has a corresponding documentation file.
 |---|---|
 | Apple Photos Export | doc/ApplePhotosExportDoc.json |
 | File and Folder Copy | doc/FileFolderCopyDoc.json |
+| Function | doc/FunctionDoc.json |
+| Tests | doc/TestsDoc.json |
 
 Documentation files contain:
 
@@ -281,6 +354,9 @@ to display its configuration documentation.
 
 
 ## Apple Photos Export
+
+Export photographs and videos from an Apple Photos library
+using OSXPhotos.
 
 Select a destination, then choose New Export or Resume Export
 if a valid saved session exists.
@@ -366,11 +442,26 @@ A completed command does not necessarily mean that every
 photograph or video was successfully exported.
 
 
+### Original reference implementation
+
+The original working Apple Photos Export AppleScript is retained
+as a reference implementation.
+
+It provides the behavioural reference for the Python export
+utility, including OSXPhotos arguments, export options, session
+handling and reporting.
+
+The Python implementation uses the shared pipeline architecture
+rather than embedding the application workflow in AppleScript.
+
+
 ## File and Folder Copy
 
-Select a single destination.
+Copy multiple files and folders from different source locations
+to a single destination.
 
-Choose New Copy or Resume Copy if a valid saved session exists.
+Select a destination, then choose New Copy or Resume Copy
+if a valid saved session exists.
 
 If a previous session contains invalid settings or unavailable
 sources, the utility offers to start a new copy configuration.
@@ -464,6 +555,138 @@ position of an interrupted transfer. Existing files are
 processed according to the selected copy mode.
 
 
+## Function utility
+
+The Function utility provides static Python source analysis
+and function documentation.
+
+It reuses the Function utility implementation from TestingTools
+and operates on both macOS and Linux.
+
+Select an individual Python module or All to process every
+configured module.
+
+
+### Analyze functions
+
+Examines top-level Python function definitions and scans
+configured source files for references to those functions.
+
+The results identify:
+
+- External usage.
+- Internal-only usage.
+- Functions with no detected usage.
+- Source filenames and line numbers.
+
+External sources include configured constants directories
+and loader files.
+
+Internal sources include Python files within the configured
+module directory.
+
+Analysis uses Python's Abstract Syntax Tree (AST).
+
+Application functions are not executed during static analysis.
+
+Functions reported as unused may still be required by other
+projects or invoked dynamically.
+
+Shared functions should not be removed solely because they
+have no detected references within MacOSTools.
+
+
+### Show functions
+
+Displays top-level function names and their docstrings
+for the selected Python modules.
+
+Select All to display documentation for every configured module.
+
+
+### Function configuration
+
+`config/FunctionsConfig.json` defines:
+
+| Field | Purpose |
+|---|---|
+| Modules | Python module filenames available for selection |
+| ModuleFolder | Directory containing Python modules |
+| CheckFolders | Additional directories scanned for function usage |
+| CheckFiles | Individual Python files scanned for function usage |
+
+Multiple-module processing uses the existing repeated
+pipeline execution mechanism.
+
+The operational functions continue to process one module
+at a time.
+
+
+## Tests utility
+
+The Tests utility provides structural validation of application
+pipelines.
+
+It reuses the pipeline testing implementation from TestingTools
+and operates on both macOS and Linux.
+
+
+### Run tests
+
+Select an individual constants module or All to validate
+every configured constants module.
+
+The utility:
+
+- Imports the selected constants modules.
+- Loads their `PIPELINE_STATES` definitions.
+- Checks that pipelines contain valid step definitions.
+- Checks that step functions are callable.
+- Checks supported pipeline phases.
+- Checks argument list structure.
+- Checks result key definitions.
+- Performs basic condition dependency validation.
+- Displays individual step results.
+- Displays an overall pass and fail summary.
+
+Supported phases are:
+
+- `pre`
+- `exec`
+- `cleanup`
+
+Structural testing does not execute the application operations
+being tested.
+
+The Tests utility does not currently perform simulated
+application execution, comprehensive function signature
+validation or native operating-system integration testing.
+
+Repeated pipelines are not individually expanded and
+validated by the current structural checker.
+
+
+### Tests configuration
+
+`config/TestsConfig.json` defines the constants modules
+available for testing.
+
+```json
+{
+    "default": {
+        "ConstantsModules": [
+            "ApplePhotosExportConstants",
+            "FileFolderCopyConstants",
+            "FunctionConstants",
+            "TestsConstants"
+        ]
+    }
+}
+```
+
+The Tests utility can also validate its own pipeline.
+
+
 ## Stopping and restarting
 
 Press Control+C in Terminal to interrupt an operation.
@@ -473,7 +696,7 @@ and choose Resume when available.
 
 Do not disconnect drives during operation.
 
-Both utilities use:
+Apple Photos Export and File and Folder Copy use:
 
 - Per-user application locks.
 - Live progress reporting.
@@ -501,6 +724,11 @@ Keep existing backups.
 
 The project separates application configuration, constants,
 operational functions and workflow execution.
+
+The same architectural approach is used across MacOSTools,
+TestingTools, AutomationTools and related projects.
+
+Existing shared functionality is reused wherever practical.
 
 
 ### Bash launcher
@@ -530,9 +758,9 @@ Its responsibilities include:
 - Confirmation.
 - Pipeline execution.
 - Cleanup and finalisation.
+- Platform-aware preview execution.
 
-The loader does not contain Apple Photos Export or File and
-Folder Copy operational logic.
+The loader does not contain application-specific operational logic.
 
 
 ### Application constants
@@ -556,6 +784,44 @@ Application-specific workflow sequencing, conditions,
 arguments and result keys are defined in the constants files.
 
 
+### Action configuration
+
+Application actions control how the loader prepares,
+confirms and executes each pipeline.
+
+| Field | Purpose |
+|---|---|
+| verb | Operation identifier |
+| prompt | Loader-level confirmation prompt |
+| execute_state | Pipeline state to execute |
+| post_state | State entered after execution |
+| skip_group_select | Automatically select the configuration group |
+| skip_prepare_plan | Skip the loader's plan display |
+| skip_confirm | Skip the loader-level confirmation prompt |
+| preview_safe | Permit execution in platform preview mode |
+
+For read-only operations, confirmation may be skipped:
+
+```python
+"skip_confirm": True,
+```
+
+The prompt may be left empty when confirmation is disabled:
+
+```python
+"prompt": "",
+```
+
+The `preview_safe` setting permits read-only development
+and configuration-help actions to execute on Linux.
+
+It must not be enabled for operations requiring native macOS
+functionality or unsafe system modifications.
+
+Skipping loader confirmation does not bypass confirmation
+dialogs explicitly defined within an application pipeline.
+
+
 ### Operational modules
 
 Operational modules provide reusable functions.
@@ -574,8 +840,14 @@ Operational modules provide reusable functions.
 | process_utils.py | Process execution, signals and application locks |
 | photos_utils.py | Apple Photos settings processing and export operations |
 | copy_utils.py | File and Folder Copy settings, source processing and copy operations |
+| function_utils.py | Python function inspection, usage analysis and documentation |
+| test_utils.py | Constants module loading and pipeline structural validation |
 
-Operational modules do not import application constants.
+Operational modules do not directly import application constants
+as implementation dependencies.
+
+The testing utility dynamically imports selected constants
+modules for inspection.
 
 Shared utility functions may be imported where required
 to perform a cohesive operation.
@@ -597,6 +869,7 @@ application pipelines.
 - Pass configuration values as function arguments.
 - Return results for use by subsequent pipeline steps.
 - Avoid unnecessary module-to-module imports.
+- Avoid unnecessary wrapper functions.
 - Retain meaningful, reusable or extensible module constants.
 - Define fixed single-use values directly where required.
 - Use lowercase names for local variables.
@@ -604,13 +877,20 @@ application pipelines.
   from the same module.
 - Separate import groups with blank lines.
 - Do not insert blank lines inside function bodies.
+- Preserve existing function signatures and return values
+  wherever practical.
+- Retain shared functions that may be required by other projects.
+- Maintain consistency across related projects.
+
+Readability, consistency and explicit data flow take precedence
+over reducing the number of lines of code.
 
 
 ## Pipeline execution
 
 Pipelines are defined in the application constants files.
 
-Each pipeline consists of three phases:
+The framework supports three phases:
 
 | Phase | Purpose |
 |---|---|
@@ -709,7 +989,7 @@ new application settings.
 
 ### Repeated pipelines
 
-Repeated preparation pipelines are supported by the generic
+Repeated pipelines are supported by the generic
 `repeat_pipeline_steps()` function.
 
 The repeated pipeline uses the existing pipeline executor,
@@ -718,13 +998,16 @@ runtime context and condition evaluation.
 File and Folder Copy uses this functionality to repeat the
 source-selection workflow until Continue is selected.
 
+The Function utility uses the same mechanism to process
+individual modules until the selected module list is empty.
+
 The application constants define the repeated steps and the
 completion condition.
 
 No additional pipeline fields are required.
 
-The generic state machine contains no source-selection,
-copy or photograph-specific logic.
+The generic state machine contains no application-specific
+source selection or module processing logic.
 
 Failures, cancellations and interruptions terminate the
 repeated pipeline and propagate to the surrounding operation.
@@ -757,7 +1040,8 @@ Session finalisation and lock release are separate cleanup steps.
 
 ### Session management
 
-Both applications use the shared session functions:
+Apple Photos Export and File and Folder Copy use the shared
+session functions:
 
 - `session_path()`
 - `load_session()`
@@ -780,8 +1064,8 @@ Session summary logging is performed separately using
 
 ### Logging
 
-Both applications use `prepare_logs()` to create progress
-and audit log files.
+Apple Photos Export and File and Folder Copy use `prepare_logs()`
+to create progress and audit log files.
 
 The function returns the log paths, filename suffix and
 logging callbacks.
@@ -818,6 +1102,12 @@ by `--yes`.
 
 ### Examples
 
+Start the interactive application menu:
+
+```bash
+bash MacOSTools.sh
+```
+
 Preview Apple Photos Export:
 
 ```bash
@@ -830,11 +1120,25 @@ Preview File and Folder Copy:
 bash MacOSTools.sh --plan 2
 ```
 
-Select a specific constants module:
+Start Apple Photos Export directly:
 
 ```bash
 bash MacOSTools.sh \
     --constants constants.ApplePhotosExportConstants
+```
+
+Start the Function utility directly:
+
+```bash
+bash MacOSTools.sh \
+    --constants constants.FunctionConstants
+```
+
+Start the Tests utility directly:
+
+```bash
+bash MacOSTools.sh \
+    --constants constants.TestsConstants
 ```
 
 Select a configuration and action:
@@ -849,14 +1153,27 @@ bash MacOSTools.sh \
 
 ## Development and testing
 
-On Linux, the launcher uses the existing Python installation
-and displays pipeline previews without invoking native macOS
-utilities or installing dependencies.
+MacOSTools supports development on Linux without requiring
+access to macOS.
+
+The launcher uses the existing Python installation on Linux.
+
+Native macOS application operations are displayed as pipeline
+previews rather than executed.
+
+Actions explicitly marked as `preview_safe` can execute normally.
+
+These include:
+
+- Configuration help.
+- Function analysis.
+- Function documentation.
+- Pipeline structural testing.
 
 Preview mode is also available on macOS using `--plan`
 or `--plan-only`.
 
-Use Python 3.10 or newer for preview.
+Use Python 3.10 or newer for Linux development and preview.
 
 The managed production runtime is Python 3.13.
 
@@ -884,19 +1201,73 @@ and result keys.
 Repeated pipelines appear as a call to the generic repeated
 pipeline function.
 
-Explicit pipeline previews do not execute operational functions,
-native dialogs or configuration-help pipelines.
+Explicit pipeline previews do not execute operational functions
+or native dialogs.
 
-Configuration help may still be displayed using the
-preview-safe help action outside explicit plan-only mode.
 
-Syntax checks and pipeline previews do not verify application
-runtime behaviour.
+### Function inspection
 
-The tests directory is reserved for future automated tests.
+Run:
 
-Native dialogs, Homebrew package installation, actual OSXPhotos
-exports and macOS rsync transfers require verification on a Mac.
+```bash
+bash MacOSTools.sh \
+    --constants constants.FunctionConstants
+```
+
+Select Analyze functions or Show functions.
+
+Select an individual module or All.
+
+This provides actual static analysis and documentation output
+on Linux rather than a pipeline preview.
+
+
+### Pipeline structural testing
+
+Run:
+
+```bash
+bash MacOSTools.sh \
+    --constants constants.TestsConstants
+```
+
+Select Run tests, followed by an individual constants
+module or All.
+
+The Tests utility displays step-level validation results
+and an overall pipeline validation summary.
+
+
+### Testing limitations
+
+Syntax checks, function analysis and structural pipeline
+validation do not establish complete runtime correctness.
+
+Linux can be used to verify:
+
+- Python syntax and imports.
+- Loader execution.
+- Menu navigation.
+- Configuration loading and validation.
+- Configuration help.
+- Pipeline definitions.
+- Function inspection and usage.
+- Platform-independent Python functions.
+
+Native macOS verification is still required for:
+
+- AppleScript graphical dialogs.
+- Photos library access.
+- OSXPhotos installation and execution.
+- iCloud original downloading.
+- Native rsync behaviour.
+- caffeinate behaviour.
+- Native permissions.
+- Complete interruption and recovery behaviour.
+
+The tests directory is reserved for additional automated tests.
+
+Full simulated application execution is not currently implemented.
 
 The current implementation has not been certified for production use.
 
